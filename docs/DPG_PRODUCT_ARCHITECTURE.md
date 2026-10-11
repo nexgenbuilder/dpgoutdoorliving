@@ -79,10 +79,10 @@ n8n is an automation and connector runner, not the authority for record mutation
 **Voice alpha**: realtime conversations, reliable turn taking and safe tool calls, mobile browser.
 **Product multi-tenancy**: all cross-tenant negative tests and secret isolation gates pass before second customer.
 
-## Work split and Lovable 100-credit envelope
-Lovable (budget ceilings; not guaranteed credit usage): sales rep 12, owner 10, proposal studio 16, PM/field 9, media 11, communications composer 7, mobile quality 9, AI shell 6, reserve 20. Do not spend all at once; start with rep + owner (22), review diffs/tests, then proposal (16), communications (7). Additional estimator/accounting UI specs are optional/deferred.
-Codex/direct engineering: audit/build/migration/RLS, domain services and tests, PDF storage/renderer, email provider, AI gateway and BYOK, voice server, n8n events and integrations, tenant isolation.
-Lovable only owns UX and existing approved data-service consumption; no new schema, business logic rewrites, secrets, or fake APIs without a reviewed contract.
+## Work split: three Lovable sprints + one Codex master task
+Lovable has no fixed per-feature credit allocation. The available 100 credits are consumed based on actual Lovable actions; complete each of the **three** detailed sprints in `docs/LOVABLE_SPRINTS.md` sequentially, reviewing real usage and code quality after each. Sprint 1 covers role dashboards/CRM, Sprint 2 proposal/email/media interfaces, Sprint 3 AI/voice/automation/admin UI and final UX quality.
+Codex executes the **single** `docs/CODEX_MASTER_BUILD.md` engineering assignment and owns audit/build/migration/RLS, domain services, tenant isolation, server-generated PDF and email, AI BYOK gateway, realtime voice, n8n events, media storage safety, tests and deployment runbooks. One overarching task can use internally staged commits/PRs to keep changes reviewable.
+Lovable owns UX and existing approved data-service consumption; no new schema, business math rewrites, secrets, RLS changes or fake APIs without reviewed backend contracts. Avoid simultaneous overlapping edits.
 
 ## Review and merge process
 One bounded feature per branch/PR, explicit changed-file ownership. Before integration, run `npm run typecheck`, `npm test`, `npm run build`, focused lint and authenticated role/browser acceptance where feasible. Record failures honestly. Review Lovable diffs for changes to protected files/migrations and unauthorized direct Supabase writes. Never merge to main or deploy without review.
