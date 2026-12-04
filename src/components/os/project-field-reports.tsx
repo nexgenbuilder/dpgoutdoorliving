@@ -15,7 +15,7 @@ export function ProjectFieldReports({projectId,status}:{projectId:string;status:
  const {data:session}=useOsSession();
  const permission=useCanWrite("work");
  const q=useQuery({queryKey:["os-project",projectId,"field-reports",session?.userId],enabled:!!session?.userId,queryFn:()=>loadFieldReports(supabase,projectId)});
- const staff=useQuery({queryKey:["field-report-active-staff",session?.userId],enabled:!!session?.userId&&permission.data===true,queryFn:()=>readCompleteRows((from,to)=>supabase.from("profiles").select("id,full_name").eq("is_active",true).order("full_name").order("id").range(from,to))});
+ const staff=useQuery({queryKey:["field-report-active-staff",session?.userId],enabled:!!session?.userId&&permission.data===true,queryFn:()=>readCompleteRows((from,to)=>supabase.from("profiles").select("id,full_name",{count:"exact"}).eq("is_active",true).order("full_name").order("id").range(from,to))});
  const [report,setReport]=useState(blankReport);
  const [reportId,setReportId]=useState<string|null>(null);
  const [selected,setSelected]=useState("");
