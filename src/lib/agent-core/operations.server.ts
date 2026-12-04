@@ -1,3 +1,4 @@
+import {loadMyWork} from "./my-work";
 import { findTradeRates } from "../estimating/trade-rates.server";
 import { studioProgress } from "../estimating/studio-progress";
 import { reconcileInvoices } from "./receivables";
@@ -711,6 +712,11 @@ export function buildBusinessOperations(ctx: BusinessOperationContext) {
       },
     }),
 
+    my_work_summary: defineOperation({
+      description:"Review only your assigned open or in-progress tasks, prioritizing overdue work. Uses the authenticated employee ID; no arbitrary assignee lookup or task mutation.",
+      inputSchema:z.object({}).strict(),
+      execute:async()=>loadMyWork(ctx),
+    }),
     team_workload: defineOperation({
       description:
         "Open work per team member with overdue counts. Use for 'what should I focus on today', 'who is carrying what' and staffing questions.",
@@ -1132,7 +1138,7 @@ export function buildBusinessOperations(ctx: BusinessOperationContext) {
     }),
     create_task: defineOperation({
       description:
-        "Prepare a follow-up task for a teammate. Always shown for confirmation first; nothing is saved until the person approves it.",
+        "Prepare a self-assigned follow-up task for the current employee. Always shown for confirmation first; nothing is saved until the person approves it.",
       inputSchema: z
         .object({
           title: z.string(),
@@ -1543,6 +1549,7 @@ export const TOOL_LABELS: Record<string, string> = {
   material_needs: "Material needs",
   customer_history: "Customer history",
   follow_up_gaps: "Follow-up gaps",
+  my_work_summary: "My assigned work",
   team_workload: "Team workload",
   create_task: "Create a task",
   proposal_status: "Check proposals",

@@ -8,6 +8,7 @@ export const OPERATION_METADATA = {
   material_needs: { module: "projects", risk: "internal", scopes: ["projects.read","materials.read"] },
   customer_history: { module: "crm", risk: "sensitive", scopes: ["crm.read","projects.read","finance.read"] },
   follow_up_gaps: { module: "crm", risk: "sensitive", scopes: ["crm.read"] },
+  my_work_summary: { module: "work", risk: "internal", scopes: ["work.read"] },
   team_workload: { module: "work", risk: "sensitive", scopes: ["work.read"] },
   review_estimate: { module: "estimating", risk: "sensitive", scopes: ["estimating.read","finance.read"] },
   change_draft_scope: { module: "estimating", risk: "approval", scopes: ["estimating.write"] },
