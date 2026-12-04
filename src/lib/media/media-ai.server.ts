@@ -30,6 +30,8 @@ Categories: before (site before work), progress (construction under way), comple
  * a person accepts or dismisses them in Media Studio.
  */
 export async function analyzeMedia(supabase: Client, userId: string, mediaId: string) {
+  // Fail closed before creating a processing status or downloading an asset.
+  const { provider } = createAssistantProvider();
   const { data: media, error } = await supabase
     .from("media")
     .select("id, storage_path, storage_bucket, mime_type, media_kind, poster_url, filename")
@@ -73,7 +75,6 @@ export async function analyzeMedia(supabase: Client, userId: string, mediaId: st
   }
 
   const started = Date.now();
-  const { provider } = createAssistantProvider();
   try {
     const result = streamText({
       model: provider.responses(ASSISTANT_CHAT_MODEL),
