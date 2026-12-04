@@ -9,3 +9,5 @@ Independent branch from integrated main 5482e45; Sprint 6.2 remains draft PR #9.
 
 ## Sprint 7.2 — planning recommendations
 Three additional internal reads: proposed completion-date review against open work, saved pending change-order budget scenario, and subcontractor directory review with recorded compliance expirations. Date preview uses Pacific calendar dates, rejects past or impossible dates and closed projects; no schedules are changed. Budget preview runs the existing project calculation engine, retains unknown approved costs and does not approve the order. Trade candidates are neither confirmed available nor independently verified. The existing human project editing and change-order approval flows remain authoritative. No external allowlist expansion, migrations or hosted changes. Added deterministic regression source; execution remains pending.
+
+Timeline now contains a project-manager planning card for schedule and trade reviews. Change Orders includes Preview impact on pending requests. Both use the exact same employee-scoped loaders as Ask DPG; no new mutation controls, auto-shift, assignment or approval bypass. UI checks remain pending.

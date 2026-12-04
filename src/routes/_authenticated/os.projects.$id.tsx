@@ -1,3 +1,4 @@
+import { ConstructionPlanningCard } from "@/components/os/construction-planning-card";
 import { ConstructionBriefCard } from "@/components/os/construction-brief-card";
 import { ProjectPhotos } from "@/components/os/project-photos";
 import { StartBidButton } from "@/components/os/start-bid-button";
@@ -543,6 +544,8 @@ function ProjectDetail() {
 
       {tab === "photos" ? <ProjectPhotos projectId={id} /> : null}
       {tab === "history" ? <RecordTimeline projectId={id} /> : null}
+      {tab === "timeline" ? <ConstructionPlanningCard key={p.id} projectId={p.id} currentTarget={p.target_completion}/> : null}
+
       {tab === "timeline" ? (
         <OsCard>
           <ul className="space-y-4">
