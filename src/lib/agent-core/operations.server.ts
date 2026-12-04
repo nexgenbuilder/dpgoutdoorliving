@@ -387,7 +387,7 @@ export function buildBusinessOperations(ctx: BusinessOperationContext) {
 
     project_overview: defineOperation({
       description:
-        "Look up one project, or list active projects, with stage, progress, dates and value. Use when a question names a job. If the name matches more than one project, candidates are returned instead of a guess.",
+        "Look up one project with stage, progress, dates, value and construction exceptions. For the active portfolio, use construction_brief. Use when a question names a job. If the name matches more than one project, candidates are returned instead of a guess.",
       inputSchema: z.object({ project: z.string() }).strict(),
       execute: async ({ project }) => {
         if (!project.trim()) return { found: false, message: "No project name was given." };
