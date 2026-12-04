@@ -1,3 +1,4 @@
+import { FinancialExceptionReview } from "@/components/os/financial-exception-review";
 import { calcProjectPortfolio } from "@/lib/estimating/calc";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
@@ -156,6 +157,8 @@ function FinancialsPage() {
         active={tab}
         onChange={setTab}
       />
+
+      {tab === "overview" ? <FinancialExceptionReview/> : null}
 
       {tab === "overview" ? (
         <div className="grid gap-4 lg:grid-cols-2">

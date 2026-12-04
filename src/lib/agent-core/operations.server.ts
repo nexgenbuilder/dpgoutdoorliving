@@ -1,3 +1,4 @@
+import { loadFinancialReview } from "../financial-review-data";
 import { findTradeRates } from "../estimating/trade-rates.server";
 import { studioProgress } from "../estimating/studio-progress";
 import { reconcileInvoices } from "./receivables";
@@ -464,6 +465,11 @@ export function buildBusinessOperations(ctx: BusinessOperationContext) {
       },
     }),
 
+    financial_exception_review: defineOperation({
+      description:"Review all visible financial records for actual unpaid invoice aging, payment allocation discrepancies, recorded project cost overruns, missing receipt references and possible duplicate expenses. Requires finance management permission; advisory only, no edits.",
+      inputSchema:z.object({}).strict(),
+      execute:async()=>loadFinancialReview(ctx.supabase),
+    }),
     project_financials: defineOperation({
       description:
         "Money on one project: awarded budget, costs recorded, invoiced, collected, outstanding, approved change orders and margin. Use for revenue, invoice, payment, budget and profitability questions.",
@@ -1539,6 +1545,7 @@ export const TOOL_LABELS: Record<string, string> = {
   business_snapshot: "Company snapshot",
   sales_pipeline: "Sales pipeline",
   project_overview: "Project status",
+  financial_exception_review: "Financial exception review",
   project_financials: "Project money",
   material_needs: "Material needs",
   customer_history: "Customer history",
