@@ -20,7 +20,12 @@ GRANT SELECT,INSERT ON public.communication_draft_reviews TO authenticated;
 CREATE POLICY draft_review_read ON public.communication_draft_reviews FOR SELECT TO authenticated
  USING ((author_id=auth.uid() OR public.is_admin()) AND EXISTS(SELECT 1 FROM public.profiles WHERE id=auth.uid() AND is_active));
 CREATE POLICY draft_review_insert ON public.communication_draft_reviews FOR INSERT TO authenticated
- WITH CHECK(author_id=auth.uid() AND public.can_write('work') AND EXISTS(SELECT 1 FROM public.profiles WHERE id=auth.uid() AND is_active));
+ WITH CHECK(author_id=auth.uid() AND public.can_write('work') AND EXISTS(SELECT 1 FROM public.profiles WHERE id=auth.uid() AND is_active)
+ AND EXISTS(SELECT 1 FROM public.communications c WHERE c.id=communication_id AND c.actor_id=auth.uid()
+ AND c.comm_type='EMAIL' AND c.direction='OUTBOUND' AND c.status='DRAFT_LOGGED'
+ AND c.subject=communication_draft_reviews.subject AND c.body=communication_draft_reviews.body
+ AND c.related_type=communication_draft_reviews.related_type AND c.related_id=communication_draft_reviews.related_id
+ AND c.contact_id IS NOT DISTINCT FROM communication_draft_reviews.contact_id));
 --> statement-breakpoint
 CREATE FUNCTION public.save_reviewed_communication_draft(_id uuid,_type text,_record_id uuid,_contact_id uuid,_to text,_cc text,_subject text,_body text)
 RETURNS uuid LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $$
