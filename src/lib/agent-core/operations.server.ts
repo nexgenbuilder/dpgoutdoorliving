@@ -1,3 +1,6 @@
+import { loadFieldReports } from "../field-report-data";
+import { previewProjectTarget, previewSavedChange, findTradeCandidates } from "../construction-planning-data";
+import { loadConstructionBrief, loadConstructionPortfolio, loadAllocationBrief } from "../construction-brief-data";
 import { findTradeRates } from "../estimating/trade-rates.server";
 import { studioProgress } from "../estimating/studio-progress";
 import { reconcileInvoices } from "./receivables";
@@ -386,7 +389,7 @@ export function buildBusinessOperations(ctx: BusinessOperationContext) {
 
     project_overview: defineOperation({
       description:
-        "Look up one project, or list active projects, with stage, progress, dates and value. Use when a question names a job. If the name matches more than one project, candidates are returned instead of a guess.",
+        "Look up one project with stage, progress, dates, value and construction exceptions. For the active portfolio, use construction_brief. Use when a question names a job. If the name matches more than one project, candidates are returned instead of a guess.",
       inputSchema: z.object({ project: z.string() }).strict(),
       execute: async ({ project }) => {
         if (!project.trim()) return { found: false, message: "No project name was given." };
@@ -410,25 +413,8 @@ export function buildBusinessOperations(ctx: BusinessOperationContext) {
         }
         const row = matches[0];
         if (!row) return { found: false, message: "That project could not be loaded." };
-        const [tasks, requirements, changeOrders] = await Promise.all([
-          ctx.supabase
-            .from("tasks")
-            .select("id, title, status, due_at, priority")
-            .eq("related_type", "project")
-            .eq("related_id", row.id)
-            .limit(25),
-          ctx.supabase
-            .from("project_material_requirements")
-            .select("id, material_name, unit, quantity_required")
-            .eq("project_id", row.id)
-            .limit(25),
-          ctx.supabase
-            .from("change_orders")
-            .select("id, code, amount, status, description")
-            .eq("project_id", row.id)
-            .limit(15),
-        ]);
-        const taskRows = asRows(tasks.data);
+        const brief=await loadConstructionBrief(ctx.supabase,row.id);
+        if(!brief)return {found:false,message:"Project unavailable."};
         return {
           found: true,
           project: {
@@ -446,20 +432,10 @@ export function buildBusinessOperations(ctx: BusinessOperationContext) {
             target_completion: String(row.target_completion ?? "").slice(0, 10) || null,
             path: `/os/projects/${row.id}`,
           },
-          open_tasks: taskRows
-            .filter((task) => task.status === OPEN_TASK)
-            .slice(0, 10)
-            .map((task) => ({
-              title: short(task.title, 90),
-              due: String(task.due_at ?? "").slice(0, 10) || null,
-              overdue: isPast(task.due_at),
-            })),
-          materials_listed: asRows(requirements.data).length,
-          change_orders: asRows(changeOrders.data).map((order) => ({
-            code: order.code,
-            amount: num(order.amount),
-            status: order.status,
-          })),
+          open_tasks: brief.tasks.attention.slice(0,10).map(t=>({title:short(t.title,90),due:t.due_at,overdue:isPast(t.due_at)})),
+          open_task_count:brief.tasks.open,materials_listed:brief.materials.active,
+          material_allocation_gaps:brief.materials.needsAllocation,construction_flags:brief.flags,
+          pending_change_orders:brief.changes.pending,approved_change_orders:brief.changes.approved,note:brief.note,
         };
       },
     }),
@@ -546,41 +522,61 @@ export function buildBusinessOperations(ctx: BusinessOperationContext) {
       },
     }),
 
+    preview_project_target: defineOperation({
+      description:"Preview a proposed target completion date for one project, checking open tasks and milestones beyond that date. Does not save or reschedule anything.",
+      inputSchema:z.object({project:z.string(),target_date:z.string()}).strict(),
+      execute:async({project,target_date})=>{
+        if(!project.trim())return {found:false,message:"Choose a project."};
+        const matches=await findProject(ctx,project);
+        if(matches.length!==1)return {found:false,ambiguous:matches.length>1,candidates:matches.map(r=>({name:r.name,code:r.project_code}))};
+        return {found:true,...await previewProjectTarget(ctx.supabase,matches[0]!.id,target_date),path:`/os/projects/${matches[0]!.id}?view=timeline`};
+      },
+    }),
+    preview_change_impact: defineOperation({
+      description:"Review a saved DRAFT or SENT change order by exact code, showing current and hypothetical approved project contract, cost and profit from the shared budget engine. Never approves or edits anything.",
+      inputSchema:z.object({project:z.string(),change_code:z.string()}).strict(),
+      execute:async({project,change_code})=>{
+        if(!project.trim())return {found:false,message:"Choose a project."};
+        const matches=await findProject(ctx,project);
+        if(matches.length!==1)return {found:false,ambiguous:matches.length>1,candidates:matches.map(r=>({name:r.name,code:r.project_code}))};
+        return {found:true,...await previewSavedChange(ctx.supabase,matches[0]!.id,change_code),path:`/os/projects/${matches[0]!.id}?view=changes`};
+      },
+    }),
+    find_subcontractor_candidates: defineOperation({
+      description:"Find active saved subcontractors matching a trade or name and review recorded compliance expiration dates for a proposed work date. Catalog records do not confirm availability, qualifications or assignment.",
+      inputSchema:z.object({trade:z.string(),needed_date:z.string()}).strict(),
+      execute:async({trade,needed_date})=>findTradeCandidates(ctx.supabase,trade,needed_date),
+    }),
+    project_field_reports: defineOperation({
+      description:"Read saved daily field reports and open linked employee handoff tasks for a named project. Observed progress is not the official project percentage; report attribution is recorded, not independently verified.",
+      inputSchema:z.object({project:z.string()}).strict(),
+      execute:async({project})=>{
+        if(!project.trim())return {found:false,message:"Choose a project."};
+        const matches=await findProject(ctx,project);
+        if(matches.length!==1)return {found:false,ambiguous:matches.length>1,candidates:matches.map(r=>({name:r.name,code:r.project_code}))};
+        return {found:true,...await loadFieldReports(ctx.supabase,matches[0]!.id),path:`/os/projects/${matches[0]!.id}?view=activity`};
+      },
+    }),
+    construction_brief: defineOperation({
+      description:"Daily construction briefing: named project or empty string for live portfolio. Uses saved target dates, tasks, milestones, material allocations and change orders. Never infers critical-path delays or delivery.",
+      inputSchema:z.object({project:z.string()}).strict(),
+      execute:async({project})=>{
+        if(!project.trim())return loadConstructionPortfolio(ctx.supabase);
+        const matches=await findProject(ctx,project);
+        if(matches.length!==1)return {found:false,ambiguous:matches.length>1,candidates:matches.map(r=>({name:r.name,code:r.project_code,path:`/os/projects/${r.id}`}))};
+        const brief=await loadConstructionBrief(ctx.supabase,matches[0]!.id);
+        return brief?{found:true,...brief,path:`/os/projects/${brief.project.id}`}:{found:false,message:"Project unavailable."};
+      },
+    }),
     material_needs: defineOperation({
-      description:
-        "Materials a project still needs, with quantities and units, straight from the project's material plan. Use for 'what materials are still needed' questions.",
-      inputSchema: z.object({ project: z.string() }).strict(),
-      execute: async ({ project }) => {
-        const matches = await findProject(ctx, project);
-        if (matches.length === 0) return { found: false, message: `No project matches "${short(project, 60)}".` };
-        if (matches.length > 1) {
-          return {
-            found: false,
-            ambiguous: true,
-            candidates: matches.map((row) => ({ name: row.name, code: row.project_code })),
-            message: "More than one project matches — ask which one is meant.",
-          };
-        }
-        const row = matches[0];
-        if (!row) return { found: false, message: "That project could not be loaded." };
-        const { data } = await ctx.supabase
-          .from("project_material_requirements")
-          .select("id, material_name, unit, quantity_required, notes")
-          .eq("project_id", row.id)
-          .order("material_name")
-          .limit(60);
-        const rows = asRows(data);
-        return {
-          found: true,
-          project: { id: row.id, name: row.name, path: `/os/projects/${row.id}` },
-          line_count: rows.length,
-          materials: rows.map((line) => ({
-            material: short(line.material_name, 90),
-            quantity: num(line.quantity_required),
-            unit: line.unit,
-            note: short(line.notes, 90) || null,
-          })),
-        };
+      description:"Current allocation gaps from the active project material ledger, grouped by responsibility. Allocation is not delivery or physical inventory.",
+      inputSchema:z.object({project:z.string()}).strict(),
+      execute:async({project})=>{
+        if(!project.trim())return {found:false,message:"Choose a project."};
+        const matches=await findProject(ctx,project);
+        if(matches.length!==1)return {found:false,ambiguous:matches.length>1,candidates:matches.map(r=>({name:r.name,code:r.project_code}))};
+        const row=matches[0]!;
+        return {found:true,project:{id:row.id,name:row.name,path:`/os/projects/${row.id}?view=materials`},...await loadAllocationBrief(ctx.supabase,row.id),note:"An empty material plan does not prove readiness. Remaining quantities are allocation gaps, not confirmed purchase orders or deliveries."};
       },
     }),
 
@@ -1538,6 +1534,11 @@ export function buildBusinessOperations(ctx: BusinessOperationContext) {
 export const TOOL_LABELS: Record<string, string> = {
   business_snapshot: "Company snapshot",
   sales_pipeline: "Sales pipeline",
+  construction_brief: "Construction briefing",
+  project_field_reports: "Read field reports and handoffs",
+  preview_project_target: "Preview project target",
+  preview_change_impact: "Preview change-order impact",
+  find_subcontractor_candidates: "Find subcontractor candidates",
   project_overview: "Project status",
   project_financials: "Project money",
   material_needs: "Material needs",

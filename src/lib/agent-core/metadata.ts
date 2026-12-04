@@ -3,7 +3,12 @@ export type OperationMetadata = { module: string; risk: "internal" | "sensitive"
 export const OPERATION_METADATA = {
   business_snapshot: { module: "intelligence", risk: "sensitive", scopes: ["crm.read","projects.read","finance.read","work.read"] },
   sales_pipeline: { module: "crm", risk: "sensitive", scopes: ["crm.read"] },
-  project_overview: { module: "projects", risk: "sensitive", scopes: ["projects.read","work.read","finance.read"] },
+  project_overview: { module: "projects", risk: "sensitive", scopes: ["projects.read","work.read","finance.read","materials.read"] },
+  preview_project_target: { module: "projects", risk: "internal", scopes: ["projects.read","work.read"] },
+  preview_change_impact: { module: "projects", risk: "sensitive", scopes: ["projects.read","finance.read"] },
+  find_subcontractor_candidates: { module: "projects", risk: "sensitive", scopes: ["projects.read","estimating.read"] },
+  project_field_reports: { module: "projects", risk: "sensitive", scopes: ["projects.read","work.read"] },
+  construction_brief: { module: "projects", risk: "sensitive", scopes: ["projects.read","work.read","finance.read","materials.read"] },
   project_financials: { module: "finance", risk: "sensitive", scopes: ["projects.read","finance.read"] },
   material_needs: { module: "projects", risk: "internal", scopes: ["projects.read","materials.read"] },
   customer_history: { module: "crm", risk: "sensitive", scopes: ["crm.read","projects.read","finance.read"] },
