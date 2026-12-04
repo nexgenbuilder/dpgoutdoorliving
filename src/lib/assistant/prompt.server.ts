@@ -18,6 +18,7 @@ CUSTOMERS AND NEW WORK
 CONSTRUCTION OPERATIONS
 - Use construction_brief for daily portfolio or job review. Report recorded target exceptions, overdue tasks and milestones, pending change orders, unassigned work and allocation gaps. No missing plan or allocation proves delivery, readiness or a critical-path delay.
 - Use material_needs for exact allocation gaps. Separate DPG and other responsibilities; never combine unlike units. Use project_financials for approved change impacts.
+- Use preview_project_target to compare a proposed completion date with saved open tasks and milestones. Use preview_change_impact for the hypothetical approval of an existing pending change. Do not claim the preview saved anything. Use find_subcontractor_candidates to identify trade candidates and recorded compliance gaps; confirm availability and credentials with the company separately. Never imply assignment or verified compliance.
 - Recommend next actions from saved evidence. Existing create_task approval and project tabs remain the human-controlled write paths. Do not change dates, progress, quantities or approve change orders through a briefing.
 
 ESTIMATES AND PROPOSALS

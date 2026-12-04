@@ -1,3 +1,4 @@
+import { previewProjectTarget, previewSavedChange, findTradeCandidates } from "../construction-planning-data";
 import { loadConstructionBrief, loadConstructionPortfolio, loadAllocationBrief } from "../construction-brief-data";
 import { findTradeRates } from "../estimating/trade-rates.server";
 import { studioProgress } from "../estimating/studio-progress";
@@ -520,6 +521,31 @@ export function buildBusinessOperations(ctx: BusinessOperationContext) {
       },
     }),
 
+    preview_project_target: defineOperation({
+      description:"Preview a proposed target completion date for one project, checking open tasks and milestones beyond that date. Does not save or reschedule anything.",
+      inputSchema:z.object({project:z.string(),target_date:z.string()}).strict(),
+      execute:async({project,target_date})=>{
+        if(!project.trim())return {found:false,message:"Choose a project."};
+        const matches=await findProject(ctx,project);
+        if(matches.length!==1)return {found:false,ambiguous:matches.length>1,candidates:matches.map(r=>({name:r.name,code:r.project_code}))};
+        return {found:true,...await previewProjectTarget(ctx.supabase,matches[0]!.id,target_date),path:`/os/projects/${matches[0]!.id}?view=timeline`};
+      },
+    }),
+    preview_change_impact: defineOperation({
+      description:"Review a saved DRAFT or SENT change order by exact code, showing current and hypothetical approved project contract, cost and profit from the shared budget engine. Never approves or edits anything.",
+      inputSchema:z.object({project:z.string(),change_code:z.string()}).strict(),
+      execute:async({project,change_code})=>{
+        if(!project.trim())return {found:false,message:"Choose a project."};
+        const matches=await findProject(ctx,project);
+        if(matches.length!==1)return {found:false,ambiguous:matches.length>1,candidates:matches.map(r=>({name:r.name,code:r.project_code}))};
+        return {found:true,...await previewSavedChange(ctx.supabase,matches[0]!.id,change_code),path:`/os/projects/${matches[0]!.id}?view=changes`};
+      },
+    }),
+    find_subcontractor_candidates: defineOperation({
+      description:"Find active saved subcontractors matching a trade or name and review recorded compliance expiration dates for a proposed work date. Catalog records do not confirm availability, qualifications or assignment.",
+      inputSchema:z.object({trade:z.string(),needed_date:z.string()}).strict(),
+      execute:async({trade,needed_date})=>findTradeCandidates(ctx.supabase,trade,needed_date),
+    }),
     construction_brief: defineOperation({
       description:"Daily construction briefing: named project or empty string for live portfolio. Uses saved target dates, tasks, milestones, material allocations and change orders. Never infers critical-path delays or delivery.",
       inputSchema:z.object({project:z.string()}).strict(),
@@ -1498,6 +1524,9 @@ export const TOOL_LABELS: Record<string, string> = {
   business_snapshot: "Company snapshot",
   sales_pipeline: "Sales pipeline",
   construction_brief: "Construction briefing",
+  preview_project_target: "Preview project target",
+  preview_change_impact: "Preview change-order impact",
+  find_subcontractor_candidates: "Find subcontractor candidates",
   project_overview: "Project status",
   project_financials: "Project money",
   material_needs: "Material needs",
