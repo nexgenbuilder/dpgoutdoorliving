@@ -1,5 +1,5 @@
 import {expect,it} from "vitest";
-import {summarizeCommunicationHistory,summarizeFollowUps,type CommunicationRow,type FollowUpRow} from "./communication-intelligence";
+import {summarizeCommunicationHistory,summarizeFollowUps,matchCommunicationRecords,type CommunicationRow,type FollowUpRow} from "./communication-intelligence";
 const target={type:"contact" as const,id:"c",label:"Customer"};
 const linked={type:"project" as const,id:"p",label:"Patio"};
 const row:CommunicationRow={id:"a",comm_type:"EMAIL",direction:"OUTBOUND",status:"DRAFT_LOGGED",subject:"Draft",body:"Not sent",occurred_at:"2026-12-03T20:00:00Z",actor_id:"u",contact_id:"c",related_type:"project",related_id:"p"};
@@ -18,4 +18,11 @@ it("separates overdue, unscheduled and invalid dates from future work",()=>{
  const r=summarizeFollowUps([base,{...base,id:"b",due:"2026-12-02T00:00:00Z"},{...base,id:"c",due:"2026-12-04T00:00:00Z"},{...base,id:"d",due:"bad"},{...base,id:"t",type:"task",due:"2026-12-01T00:00:00Z"}],new Date("2026-12-03T00:00:00Z"));
  expect(r.leads).toEqual({overdue:1,unscheduled:1,invalidDate:1,scheduled:1});
  expect(r.tasks.overdue).toBe(1);expect(r.attention.items.map(x=>x.id)).toEqual(["t","b","a","d"]);
+});
+
+it("finds full names and project codes without guessing among duplicate names",()=>{
+ const records=[{type:"contact" as const,id:"1",label:"Alex Smith"},{type:"contact" as const,id:"2",label:"Alex Smith"},{type:"project" as const,id:"3",label:"P-100 · Patio"}];
+ expect(matchCommunicationRecords(records,"alex smith").matches.count).toBe(2);
+ expect(matchCommunicationRecords(records,"p-100").matches.items[0]?.id).toBe("3");
+ expect(()=>matchCommunicationRecords(records," ")).toThrow();
 });

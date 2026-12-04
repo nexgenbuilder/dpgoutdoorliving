@@ -31,3 +31,12 @@ export function summarizeFollowUps(rows:FollowUpRow[],now:Date){
  const counts=(type:FollowUpRow["type"])=>{const matches=enriched.filter(r=>r.type===type);return {overdue:matches.filter(r=>r.state==="OVERDUE").length,unscheduled:matches.filter(r=>r.state==="UNSCHEDULED").length,invalidDate:matches.filter(r=>r.state==="INVALID_DATE").length,scheduled:matches.filter(r=>r.state==="SCHEDULED").length};};
  return {asOf:now.toISOString(),leads:counts("lead"),opportunities:counts("opportunity"),tasks:counts("task"),attention:limited(attention,50),note:"Recorded next-action dates and open FOLLOW_UP tasks, not inferred customer response or missed delivery. Unscheduled is not overdue. CRM records and tasks are separate counts and may refer to the same work. Employee-visible records only."};
 }
+
+/** Names and codes are discovery hints, not unique identity. */
+export function matchCommunicationRecords(rows:RecordRef[],term:string){
+ const normalize=(s:string)=>s.trim().toLowerCase().replace(/\s+/g," ");
+ const q=normalize(term);
+ if(q.length<2||q.length>150)throw Error("Enter a record name or code (2–150 characters).");
+ const matches=rows.filter(r=>normalize(r.label).includes(q)).sort((a,b)=>Number(normalize(b.label)===q||normalize(b.label).split(" · ")[0]===q)-Number(normalize(a.label)===q||normalize(a.label).split(" · ")[0]===q)||a.label.localeCompare(b.label)||a.id.localeCompare(b.id));
+ return {matches:limited(matches,25),note:"Choose the exact saved record before reviewing history. Names and codes may not be unique. No recipient or record is automatically selected."};
+}

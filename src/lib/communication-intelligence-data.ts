@@ -1,6 +1,6 @@
 import type {BusinessOperationContext} from "./agent-core/context.server";
 import {readCompleteRows} from "./agent-core/complete-rows";
-import {summarizeCommunicationHistory,summarizeFollowUps,RECORD_TYPES,type RecordType,type RecordRef,type CommunicationRow,type ActivityRow,type FollowUpRow} from "./communication-intelligence";
+import {summarizeCommunicationHistory,summarizeFollowUps,matchCommunicationRecords,RECORD_TYPES,type RecordType,type RecordRef,type CommunicationRow,type ActivityRow,type FollowUpRow} from "./communication-intelligence";
 type Db=BusinessOperationContext["supabase"];
 const commFields="id,comm_type,direction,status,subject,body,occurred_at,actor_id,contact_id,related_type,related_id" as const;
 const activityFields="id,activity_type,title,body,created_at,actor_id,related_type,related_id" as const;
@@ -64,4 +64,21 @@ export async function loadFollowUpReview(db:Db,now=new Date(),verifiedId?:string
   ...tasks.map(r=>({id:r.id,type:"task" as const,label:r.title,code:null,status:r.status,priority:r.priority,assignee:r.assigned_to,action:r.title,due:r.due_at,lastContact:null}))
  ];
  return summarizeFollowUps(rows,now);
+}
+
+export async function findCommunicationRecords(db:Db,kind:RecordType|"all",term:string,verifiedId?:string){
+ await requireActive(db,verifiedId);
+ if(term.trim().length<2||term.length>150)throw Error("Enter a record name or code (2–150 characters).");
+ const [contacts,leads,opps,projects]=await Promise.all([
+  kind==="all"||kind==="contact"?readCompleteRows((from,to)=>db.from("contacts").select("id,first_name,last_name",{count:"exact"}).order("id").range(from,to)):[],
+  kind==="all"||kind==="lead"?readCompleteRows((from,to)=>db.from("leads").select("id,lead_code,first_name,last_name",{count:"exact"}).order("id").range(from,to)):[],
+  kind==="all"||kind==="opportunity"?readCompleteRows((from,to)=>db.from("opportunities").select("id,opportunity_code,name",{count:"exact"}).order("id").range(from,to)):[],
+  kind==="all"||kind==="project"?readCompleteRows((from,to)=>db.from("projects").select("id,project_code,name",{count:"exact"}).order("id").range(from,to)):[]
+ ]);
+ return matchCommunicationRecords([
+  ...contacts.map(r=>({type:"contact" as const,id:r.id,label:r.first_name+" "+r.last_name})),
+  ...leads.map(r=>({type:"lead" as const,id:r.id,label:r.lead_code+" · "+r.first_name+" "+r.last_name})),
+  ...opps.map(r=>({type:"opportunity" as const,id:r.id,label:r.opportunity_code+" · "+r.name})),
+  ...projects.map(r=>({type:"project" as const,id:r.id,label:r.project_code+" · "+r.name}))
+ ],term);
 }

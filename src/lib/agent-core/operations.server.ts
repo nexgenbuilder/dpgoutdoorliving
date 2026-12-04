@@ -1,4 +1,4 @@
-import { loadCommunicationHistory, loadFollowUpReview } from "../communication-intelligence-data";
+import { loadCommunicationHistory, loadFollowUpReview, findCommunicationRecords } from "../communication-intelligence-data";
 import { findTradeRates } from "../estimating/trade-rates.server";
 import { studioProgress } from "../estimating/studio-progress";
 import { reconcileInvoices } from "./receivables";
@@ -585,6 +585,11 @@ export function buildBusinessOperations(ctx: BusinessOperationContext) {
       },
     }),
 
+    find_communication_records: defineOperation({
+      description:"Discover saved contact, lead, opportunity or project IDs from a name or code before reviewing communication history. Returns all matching counts and bounded candidates; never auto-selects ambiguous identities.",
+      inputSchema:z.object({record_type:z.enum(["all","contact","lead","opportunity","project"]),term:z.string()}).strict(),
+      execute:async({record_type,term})=>findCommunicationRecords(ctx.supabase,record_type,term,ctx.userId),
+    }),
     communication_history: defineOperation({
       description:"Review saved communication history for an exact contact, lead, opportunity or project ID. Contact history expands explicit links; project/lead/opportunity history stays on that record. Distinguishes drafts and recorded notes from logged correspondence; not a connected mailbox.",
       inputSchema:z.object({record_type:z.enum(["contact","lead","opportunity","project"]),record_id:z.string()}).strict(),
@@ -1502,6 +1507,7 @@ export const TOOL_LABELS: Record<string, string> = {
   material_needs: "Material needs",
   customer_history: "Customer history",
   communication_history: "Communication history",
+  find_communication_records: "Find communication records",
   follow_up_gaps: "Follow-up gaps",
   team_workload: "Team workload",
   create_task: "Create a task",
