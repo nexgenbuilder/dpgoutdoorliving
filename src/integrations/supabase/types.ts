@@ -1891,6 +1891,12 @@ export type Database = {
           },
         ]
       }
+      expense_receipts: {
+        Row: { expense_id: string; storage_path: string; sha256: string; reviewed: Json; duplicate_acknowledged: boolean; created_by: string; created_at: string }
+        Insert: { expense_id: string; storage_path: string; sha256: string; reviewed: Json; duplicate_acknowledged?: boolean; created_by: string; created_at?: string }
+        Update: { expense_id?: string; storage_path?: string; sha256?: string; reviewed?: Json; duplicate_acknowledged?: boolean; created_by?: string; created_at?: string }
+        Relationships: [{ foreignKeyName: "expense_receipts_expense_id_fkey"; columns: ["expense_id"]; isOneToOne: true; referencedRelation: "expenses"; referencedColumns: ["id"] }]
+      }
       expenses: {
         Row: {
           amount: number
@@ -4649,6 +4655,10 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      post_reviewed_expense: {
+        Args: { _id: string; _path: string; _sha256: string; _review: Json; _project_id: string | null; _category: string; _duplicate_ack: boolean }
+        Returns: string
+      }
       add_communication_mentions: {
         Args: { _communication_id: string; _user_ids: string[] }
         Returns: number
