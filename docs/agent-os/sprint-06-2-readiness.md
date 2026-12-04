@@ -1,0 +1,7 @@
+# Sprint 6.2 — readiness and financial consistency (first increment)
+
+Base: integrated main 5482e45ebff56b8c9365f40328360affcbea14fd. Advisory bid readiness now distinguishes included and excluded scopes, missing lines and customer descriptions, pricing blockers, missing DPG prices, saved provenance labels, absent verification sources and snapshots marked stale. Catalog references are explicitly not revalidated by this review. The extra provenance summary is limited to estimating writers. Version retrieval and permission-query errors fail explicitly. Proposal-price availability is separate from estimate existence.
+
+Financials uses the same invoice-by-invoice reconciliation and overdue balance ordering as the executive snapshot. Invoice/payment reads are counted and paginated. Invoice rows display their reconciled remaining balance; project cash attribution follows the allocated invoice or the unallocated payment's project. Other portfolio data sources still need complete-pagination review.
+
+No new write operation, approval bypass, migration or external allowlist change. Source-level changes and regression cases added; full build/typecheck/test execution remains pending. Next: version-bound rate previews, live source revalidation and atomic approval application; harden profile reactivation permissions before owner-pilot activation. The baseline profiles self-update policy permits is_active changes and needs a separately reviewed migration and negative RLS tests.

@@ -1,6 +1,7 @@
+import { inspectBidReadiness } from "../estimating/bid-readiness";
 import { findTradeRates } from "../estimating/trade-rates.server";
 import { studioProgress } from "../estimating/studio-progress";
-import { reconcileInvoices } from "./receivables";
+import { reconcileInvoices, overdueInvoices } from "./receivables";
 import { readCompleteRows, requireQuery } from "./complete-rows";
 import { calcProjectBudget } from "../estimating/calc";
 import { defineOperation } from "./registry";
@@ -257,8 +258,7 @@ export function buildBusinessOperations(ctx: BusinessOperationContext) {
         const active = projRows.filter((row) => ["ACTIVE", "SCHEDULED", "PRECONSTRUCTION"].includes(String(row.status)));
         const ledger = reconcileInvoices(invoices,payments);
         const today=new Date().toISOString().slice(0,10);
-        const overdue=ledger.issued.filter(i=>i.balance>0 && (i.status==="OVERDUE" || (i.due_date && i.due_date<today)))
-          .sort((a,b)=>(a.due_date??"9999").localeCompare(b.due_date??"9999") || b.balance-a.balance || a.id.localeCompare(b.id));
+        const overdue=overdueInvoices(ledger.issued,today);
         const taskRows = asRows(tasks).filter((row) => ["OPEN", "IN_PROGRESS"].includes(String(row.status)));
         const leadRows = asRows(leads);
 
@@ -768,17 +768,19 @@ export function buildBusinessOperations(ctx: BusinessOperationContext) {
       inputSchema: z.object({ version_id: z.string() }).strict(),
       execute: async ({ version_id }) => {
         if (!/^[0-9a-f-]{36}$/i.test(version_id)) return { found: false, message: "That is not a valid version id." };
-        const { data: version } = await ctx.supabase.from("estimate_versions").select("id, estimate_id, status, version_number, selling_price, updated_at").eq("id", version_id).maybeSingle();
+        const { data: version, error: versionError } = await ctx.supabase.from("estimate_versions").select("id, estimate_id, status, version_number, selling_price, updated_at").eq("id", version_id).maybeSingle();
+        if (versionError) throw new Error("Unable to retrieve the estimate version.");
         if (!version) return { found: false, message: "That version was not found or you cannot see it." };
         const scopes=await readCompleteRows((from,to)=>ctx.supabase.from("estimate_scopes")
           .select("id, name, quantity, unit_code, commercial_class, execution_method, customer_description, updated_at",{count:"exact"})
           .eq("version_id",version_id).order("sort_order").order("id").range(from,to));
-        const { data: canCost } = await ctx.supabase.rpc("can_write", { _module: "estimating" });
+        const { data: canCost, error: costPermissionError } = await ctx.supabase.rpc("can_write", { _module: "estimating" });
+        if (costPermissionError) throw new Error("Unable to verify estimating permissions.");
         const { loadProposal } = await import("../proposals/documents.server");
         let proposal: Awaited<ReturnType<typeof loadProposal>>["proposal"] | null = null;
         try { proposal = (await loadProposal(ctx.supabase, version_id)).proposal; } catch { proposal = null; }
         const lines=await readCompleteRows((from,to)=>ctx.supabase.from("estimate_cost_lines")
-          .select("id,scope_id,unit_cost,line_type,estimate_scopes!inner(version_id)",{count:"exact"})
+          .select("id,scope_id,unit_cost,line_type,allowance_amount,responsibility,basis,basis_source_ref,rate_snapshot,estimate_scopes!inner(version_id)",{count:"exact"})
           .eq("estimate_scopes.version_id",version_id).order("id").range(from,to));
         const questions=await readCompleteRows((from,to)=>ctx.supabase.from("estimate_open_questions")
           .select("id,question,status,answer,blocks_pricing",{count:"exact"}).eq("version_id",version_id).order("id").range(from,to));
@@ -791,6 +793,8 @@ export function buildBusinessOperations(ctx: BusinessOperationContext) {
           bidStudio: studioProgress({status:version.status,scopeCount:scopes.length,lineCount:lines.length,sellingPrice:version.selling_price}),
           proposalPath: `/os/proposal/${version.id}`,
           pricingQuestions: questions.filter(q=>q.status==="OPEN" && q.blocks_pricing).length,
+          ...(canCost === true ? { readiness: inspectBidReadiness(scopes, lines, questions, new Date().toISOString().slice(0,10)) } : {}),
+          proposalPricingAvailable: proposal !== null,
           found: true,
           openQuestions: questions.filter((q) => q.status === "OPEN").map((q) => ({ question: q.question, blocksPricing: q.blocks_pricing })),
           answeredQuestions: questions.filter((q) => q.status === "ANSWERED").map((q) => ({ question: q.question, answer: q.answer })),
