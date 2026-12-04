@@ -1,3 +1,6 @@
+import {loadEmployeeCommunicationBrief} from "../employee-communication-brief-data";
+import {prepareCorrespondence} from "../correspondence-data";
+import { loadCommunicationHistory, loadFollowUpReview, findCommunicationRecords } from "../communication-intelligence-data";
 import { findTradeRates } from "../estimating/trade-rates.server";
 import { studioProgress } from "../estimating/studio-progress";
 import { reconcileInvoices } from "./receivables";
@@ -584,6 +587,26 @@ export function buildBusinessOperations(ctx: BusinessOperationContext) {
       },
     }),
 
+    find_communication_records: defineOperation({
+      description:"Discover saved contact, lead, opportunity or project IDs from a name or code before reviewing communication history. Returns all matching counts and bounded candidates; never auto-selects ambiguous identities.",
+      inputSchema:z.object({record_type:z.enum(["all","contact","lead","opportunity","project"]),term:z.string()}).strict(),
+      execute:async({record_type,term})=>findCommunicationRecords(ctx.supabase,record_type,term,ctx.userId),
+    }),
+    prepare_correspondence: defineOperation({
+      description:"Prepare an editable customer email starting point and saved evidence for one exact contact, lead, opportunity or project. Choose proposal follow-up, project update, payment reminder or general response. Does not save, send, confirm payment or attach documents. Evidence is for employee review, not automatic customer disclosure.",
+      inputSchema:z.object({record_type:z.enum(["contact","lead","opportunity","project"]),record_id:z.string(),purpose:z.enum(["proposal_follow_up","project_update","payment_reminder","general_response"])}).strict(),
+      execute:async({record_type,record_id,purpose})=>prepareCorrespondence(ctx.supabase,record_type,record_id,purpose,ctx.userId),
+    }),
+    my_communication_brief: defineOperation({
+      description:"Review only the authenticated employee's recorded mentions, unread notifications and open assigned tasks. Distinguishes communication tags, unread alerts and work obligations. No other employee ID accepted and no acknowledgment or task completion performed.",
+      inputSchema:z.object({}).strict(),
+      execute:async()=>loadEmployeeCommunicationBrief(ctx.supabase,new Date(),ctx.userId),
+    }),
+    communication_history: defineOperation({
+      description:"Review saved communication history for an exact contact, lead, opportunity or project ID. Contact history expands explicit links; project/lead/opportunity history stays on that record. Distinguishes drafts and recorded notes from logged correspondence; not a connected mailbox.",
+      inputSchema:z.object({record_type:z.enum(["contact","lead","opportunity","project"]),record_id:z.string()}).strict(),
+      execute:async({record_type,record_id})=>loadCommunicationHistory(ctx.supabase,record_type,record_id,ctx.userId),
+    }),
     customer_history: defineOperation({
       description:
         "Everything known about one customer: contact details, their company, open and past opportunities, projects and money. Use for 'what happened with X' questions.",
@@ -659,56 +682,9 @@ export function buildBusinessOperations(ctx: BusinessOperationContext) {
     }),
 
     follow_up_gaps: defineOperation({
-      description:
-        "Leads and opportunities whose promised follow-up is overdue or was never scheduled. Use for 'who has not been followed up with' questions.",
-      inputSchema: z.object({}).strict(),
-      execute: async () => {
-        const [leads, opportunities] = await Promise.all([
-          ctx.supabase
-            .from("leads")
-            .select("id, lead_code, first_name, last_name, city, status, priority, next_action, next_action_at, last_contact_at, created_at")
-            .not("status", "in", "('.CONVERTED,.LOST,.UNQUALIFIED')")
-            .limit(300),
-          ctx.supabase
-            .from("opportunities")
-            .select("id, opportunity_code, name, stage, estimated_value, next_action, next_action_at, last_activity_at, city")
-            .not("stage", "in", "('.WON,.LOST')")
-            .limit(300),
-        ]);
-        const leadRows = asRows(leads.data);
-        const oppRows = asRows(opportunities.data);
-        const overdue = <T extends Row>(rows: T[]) =>
-          rows.filter((row) => (row.next_action_at ? isPast(row.next_action_at) : true));
-        return {
-          leads_overdue: overdue(leadRows).length,
-          opportunities_overdue: overdue(oppRows).length,
-          leads: overdue(leadRows)
-            .sort((a, b) => num(daysSince(b.created_at)) - num(daysSince(a.created_at)))
-            .slice(0, 12)
-            .map((row) => ({
-              name: `${row.first_name ?? ""} ${row.last_name ?? ""}`.trim(),
-              code: row.lead_code,
-              city: row.city,
-              status: row.status,
-              priority: row.priority,
-              next_action: short(row.next_action, 90) || "none recorded",
-              follow_up_due: String(row.next_action_at ?? "").slice(0, 10) || "never scheduled",
-              days_since_contact: daysSince(row.last_contact_at),
-              path: `/os/leads/${row.id}`,
-            })),
-          opportunities: overdue(oppRows)
-            .slice(0, 12)
-            .map((row) => ({
-              name: row.name,
-              stage: row.stage,
-              value: num(row.estimated_value),
-              next_action: short(row.next_action, 90) || "none recorded",
-              follow_up_due: String(row.next_action_at ?? "").slice(0, 10) || "never scheduled",
-              days_since_activity: daysSince(row.last_activity_at),
-              path: `/os/opportunities/${row.id}`,
-            })),
-        };
-      },
+      description:"Review recorded overdue and unscheduled follow-ups on open leads, opportunities and FOLLOW_UP tasks, separately counted. Does not infer customer response or delivery.",
+      inputSchema:z.object({}).strict(),
+      execute:async()=>loadFollowUpReview(ctx.supabase,new Date(),ctx.userId),
     }),
 
     team_workload: defineOperation({
@@ -1542,6 +1518,10 @@ export const TOOL_LABELS: Record<string, string> = {
   project_financials: "Project money",
   material_needs: "Material needs",
   customer_history: "Customer history",
+  communication_history: "Communication history",
+  my_communication_brief: "My communication briefing",
+  prepare_correspondence: "Prepare correspondence",
+  find_communication_records: "Find communication records",
   follow_up_gaps: "Follow-up gaps",
   team_workload: "Team workload",
   create_task: "Create a task",

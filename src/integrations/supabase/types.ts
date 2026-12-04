@@ -1079,6 +1079,12 @@ export type Database = {
           },
         ]
       }
+      communication_draft_reviews: {
+        Row: { communication_id: string; author_id: string; recipient_to: string; recipient_cc: string | null; subject: string; body: string; related_type: string; related_id: string; contact_id: string | null; reviewed_at: string }
+        Insert: { communication_id: string; author_id: string; recipient_to: string; recipient_cc?: string | null; subject: string; body: string; related_type: string; related_id: string; contact_id?: string | null; reviewed_at?: string }
+        Update: { communication_id?: string; author_id?: string; recipient_to?: string; recipient_cc?: string | null; subject?: string; body?: string; related_type?: string; related_id?: string; contact_id?: string | null; reviewed_at?: string }
+        Relationships: [{ foreignKeyName: "communication_draft_reviews_communication_id_fkey"; columns: ["communication_id"]; isOneToOne: true; referencedRelation: "communications"; referencedColumns: ["id"] }]
+      }
       communications: {
         Row: {
           actor_id: string | null
@@ -4649,6 +4655,10 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      save_reviewed_communication_draft: {
+        Args: { _id: string; _type: string; _record_id: string; _contact_id: string | null; _to: string; _cc: string | null; _subject: string; _body: string }
+        Returns: string
+      }
       add_communication_mentions: {
         Args: { _communication_id: string; _user_ids: string[] }
         Returns: number
