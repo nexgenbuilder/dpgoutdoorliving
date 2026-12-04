@@ -1,6 +1,9 @@
+import { previewSelectedRate } from "../estimating/rate-preview";
+import { loadReviewInput } from "../estimating/review-input";
+import { inspectBidReadiness } from "../estimating/bid-readiness";
 import { findTradeRates } from "../estimating/trade-rates.server";
 import { studioProgress } from "../estimating/studio-progress";
-import { reconcileInvoices } from "./receivables";
+import { reconcileInvoices, overdueInvoices } from "./receivables";
 import { readCompleteRows, requireQuery } from "./complete-rows";
 import { calcProjectBudget } from "../estimating/calc";
 import { defineOperation } from "./registry";
@@ -205,18 +208,20 @@ async function customerMatches(ctx: BusinessOperationContext, name: string, emai
  * One-time, 15-minute approval claim for write tools. Returns a refusal
  * message, or null when the action may run (and is now marked used).
  */
-async function claimApproval(ctx: BusinessOperationContext, toolCallId: string, tool: string): Promise<string | null> {
+async function claimApproval(ctx: BusinessOperationContext, toolCallId: string, tool: string, args: unknown): Promise<string | null> {
   const { data: row } = await ctx.supabase
     .from("ai_action_requests")
-    .select("tool, user_id, expires_at, used_at")
+    .select("tool, user_id, expires_at, used_at, args")
     .eq("tool_call_id", toolCallId)
     .maybeSingle();
-  const check = checkApproval(row, { tool, userId: ctx.userId });
+  const check = checkApproval(row, { tool, userId: ctx.userId, args });
   if (!check.ok) return check.message;
   const { data: claimed } = await ctx.supabase
     .from("ai_action_requests")
     .update({ used_at: new Date().toISOString(), outcome: "approved" })
     .eq("tool_call_id", toolCallId)
+    .eq("user_id",ctx.userId).eq("tool",tool)
+    .gt("expires_at",new Date().toISOString())
     .is("used_at", null)
     .select("id");
   if (!claimed?.length) return "This action was already approved and carried out once. It will not run again.";
@@ -257,8 +262,7 @@ export function buildBusinessOperations(ctx: BusinessOperationContext) {
         const active = projRows.filter((row) => ["ACTIVE", "SCHEDULED", "PRECONSTRUCTION"].includes(String(row.status)));
         const ledger = reconcileInvoices(invoices,payments);
         const today=new Date().toISOString().slice(0,10);
-        const overdue=ledger.issued.filter(i=>i.balance>0 && (i.status==="OVERDUE" || (i.due_date && i.due_date<today)))
-          .sort((a,b)=>(a.due_date??"9999").localeCompare(b.due_date??"9999") || b.balance-a.balance || a.id.localeCompare(b.id));
+        const overdue=overdueInvoices(ledger.issued,today);
         const taskRows = asRows(tasks).filter((row) => ["OPEN", "IN_PROGRESS"].includes(String(row.status)));
         const leadRows = asRows(leads);
 
@@ -768,17 +772,19 @@ export function buildBusinessOperations(ctx: BusinessOperationContext) {
       inputSchema: z.object({ version_id: z.string() }).strict(),
       execute: async ({ version_id }) => {
         if (!/^[0-9a-f-]{36}$/i.test(version_id)) return { found: false, message: "That is not a valid version id." };
-        const { data: version } = await ctx.supabase.from("estimate_versions").select("id, estimate_id, status, version_number, selling_price, updated_at").eq("id", version_id).maybeSingle();
+        const { data: version, error: versionError } = await ctx.supabase.from("estimate_versions").select("id, estimate_id, status, version_number, selling_price, updated_at").eq("id", version_id).maybeSingle();
+        if (versionError) throw new Error("Unable to retrieve the estimate version.");
         if (!version) return { found: false, message: "That version was not found or you cannot see it." };
         const scopes=await readCompleteRows((from,to)=>ctx.supabase.from("estimate_scopes")
           .select("id, name, quantity, unit_code, commercial_class, execution_method, customer_description, updated_at",{count:"exact"})
           .eq("version_id",version_id).order("sort_order").order("id").range(from,to));
-        const { data: canCost } = await ctx.supabase.rpc("can_write", { _module: "estimating" });
+        const { data: canCost, error: costPermissionError } = await ctx.supabase.rpc("can_write", { _module: "estimating" });
+        if (costPermissionError) throw new Error("Unable to verify estimating permissions.");
         const { loadProposal } = await import("../proposals/documents.server");
         let proposal: Awaited<ReturnType<typeof loadProposal>>["proposal"] | null = null;
         try { proposal = (await loadProposal(ctx.supabase, version_id)).proposal; } catch { proposal = null; }
         const lines=await readCompleteRows((from,to)=>ctx.supabase.from("estimate_cost_lines")
-          .select("id,scope_id,unit_cost,line_type,estimate_scopes!inner(version_id)",{count:"exact"})
+          .select("id,scope_id,description,unit_code,unit_cost,line_type,allowance_amount,responsibility,basis,basis_source_ref,rate_snapshot,estimate_scopes!inner(version_id)",{count:"exact"})
           .eq("estimate_scopes.version_id",version_id).order("id").range(from,to));
         const questions=await readCompleteRows((from,to)=>ctx.supabase.from("estimate_open_questions")
           .select("id,question,status,answer,blocks_pricing",{count:"exact"}).eq("version_id",version_id).order("id").range(from,to));
@@ -791,6 +797,8 @@ export function buildBusinessOperations(ctx: BusinessOperationContext) {
           bidStudio: studioProgress({status:version.status,scopeCount:scopes.length,lineCount:lines.length,sellingPrice:version.selling_price}),
           proposalPath: `/os/proposal/${version.id}`,
           pricingQuestions: questions.filter(q=>q.status==="OPEN" && q.blocks_pricing).length,
+          ...(canCost === true ? { readiness: inspectBidReadiness(scopes, lines, questions, new Date().toISOString().slice(0,10)) } : {}),
+          proposalPricingAvailable: proposal !== null,
           found: true,
           openQuestions: questions.filter((q) => q.status === "OPEN").map((q) => ({ question: q.question, blocksPricing: q.blocks_pricing })),
           answeredQuestions: questions.filter((q) => q.status === "ANSWERED").map((q) => ({ question: q.question, answer: q.answer })),
@@ -800,6 +808,7 @@ export function buildBusinessOperations(ctx: BusinessOperationContext) {
           version: version.version_number,
           basePrice: proposal?.baseContractPrice ?? null,
           ...(canCost ? { sellingPrice: Number(version.selling_price) } : {}),
+          ...(canCost === true ? { costLines: lines.map(l=>({id:l.id,scopeId:l.scope_id,type:l.line_type,unit:l.unit_code,description:l.description})) } : {}),
           scopes: scopes.map((x) => ({
             id: x.id,
             name: x.name,
@@ -838,7 +847,7 @@ export function buildBusinessOperations(ctx: BusinessOperationContext) {
         .strict(),
       needsApproval: true,
       execute: async (args, { toolCallId }) => {
-        const denied = await claimApproval(ctx, toolCallId, "change_draft_scope");
+        const denied = await claimApproval(ctx, toolCallId, "change_draft_scope", args);
         if (denied) return { changed: false, created: false, message: denied };
         const uuid = /^[0-9a-f-]{36}$/i;
         if (!uuid.test(args.version_id)) return { changed: false, message: "That is not a valid version id." };
@@ -906,7 +915,7 @@ export function buildBusinessOperations(ctx: BusinessOperationContext) {
       inputSchema: z.object({ version_id: z.string(), scope_id: z.string(), question: z.string(), blocks_pricing: z.boolean() }).strict(),
       needsApproval: true,
       execute: async (args, { toolCallId }) => {
-        const denied = await claimApproval(ctx, toolCallId, "add_open_question");
+        const denied = await claimApproval(ctx, toolCallId, "add_open_question", args);
         if (denied) return { added: false, message: denied };
         const uuid = /^[0-9a-f-]{36}$/i;
         if (!uuid.test(args.version_id)) return { added: false, message: "That is not a valid version id." };
@@ -955,15 +964,11 @@ export function buildBusinessOperations(ctx: BusinessOperationContext) {
         if (!/^[0-9a-f-]{36}$/i.test(a.version_id)) return { ok: false, message: "That is not a valid version id." };
         const { data: canCost } = await ctx.supabase.rpc("can_write", { _module: "estimating" });
         if (!canCost) return { ok: false, message: "Your role cannot see internal cost." };
-        const { data: v } = await ctx.supabase.from("estimate_versions").select("selling_price").eq("id", a.version_id).maybeSingle();
-        if (!v) return { ok: false, message: "That version was not found." };
-        const { data: scopes } = await ctx.supabase.from("estimate_scopes").select("*").eq("version_id", a.version_id);
-        const { data: apps } = await ctx.supabase.from("estimate_factor_applications").select("*").eq("version_id", a.version_id);
-        const ids = (scopes ?? []).map((x) => x.id);
-        const { data: lines } = ids.length ? await ctx.supabase.from("estimate_cost_lines").select("*").in("scope_id", ids) : { data: [] };
-        const { buildEstimateInput } = await import("../estimating/input");
+        if ([a.material_pct,a.labor_pct,a.subcontract_pct,a.quantity_pct].some(n=>!Number.isFinite(n)||n < -100||n>1000) || !Number.isFinite(a.markup_percent) || (a.markup_percent!==-1 && (a.markup_percent<0||a.markup_percent>1000))) return {ok:false,message:"Use percent changes between -100 and 1000; markup must be -1 or 0 to 1000."};
+        const loaded = await loadReviewInput(ctx.supabase,a.version_id);
+        if (!loaded) return {ok:false,message:"That version was not found."};
         const { runScenario } = await import("../estimating/scenarios");
-        const input = buildEstimateInput((scopes ?? []) as never, (lines ?? []) as never, (apps ?? []) as never, Number(v.selling_price) || 0);
+        const input=loaded.input;
         const r = runScenario(input, {
           ratePct: { MATERIAL: a.material_pct, LABOR: a.labor_pct, SUBCONTRACT: a.subcontract_pct },
           quantityPct: a.quantity_pct,
@@ -972,6 +977,12 @@ export function buildBusinessOperations(ctx: BusinessOperationContext) {
         const pick = (x: typeof r.base) => ({ projectedCost: x.projectedCost, sellingPrice: x.sellingPrice, profit: x.projectedProfit, marginPercent: x.marginPercent });
         return { ok: true, saved: pick(r.base), whatIf: pick(r.scenario), costChange: r.costDelta, priceChange: r.priceDelta, profitChange: r.profitDelta, note: "Nothing was saved. This is a what-if." };
       },
+    }),
+
+    preview_selected_rate: defineOperation({
+      description:"Preview one current material, hourly labor or subcontract rate on an existing cost line in an editable version. Return exact selected rate, scope and line revisions and whole-estimate before/after profitability. Never writes; the estimator must review and apply in Bid Studio.",
+      inputSchema:z.object({version_id:z.string(),scope_id:z.string(),line_id:z.string(),kind:z.enum(["MATERIAL","LABOR","SUBCONTRACT"]),rate_id:z.string()}).strict(),
+      execute:async selection=>{ const {reviewState: _reviewState,...preview}=await previewSelectedRate(ctx.supabase,selection); return preview; },
     }),
 
     find_trade_rates: defineOperation({
@@ -1032,7 +1043,7 @@ export function buildBusinessOperations(ctx: BusinessOperationContext) {
         .strict(),
       needsApproval: true,
       execute: async (args, { toolCallId }) => {
-        const denied = await claimApproval(ctx, toolCallId, "add_cost_line");
+        const denied = await claimApproval(ctx, toolCallId, "add_cost_line", args);
         if (denied) return { added: false, message: denied };
         const uuid = /^[0-9a-f-]{36}$/i;
         if (!uuid.test(args.version_id) || !uuid.test(args.scope_id)) return { added: false, message: "Choose a valid version and scope." };
@@ -1103,7 +1114,7 @@ export function buildBusinessOperations(ctx: BusinessOperationContext) {
       inputSchema: z.object({ version_id: z.string(), label: z.string() }).strict(),
       needsApproval: true,
       execute: async ({ version_id, label }, { toolCallId }) => {
-        const denied = await claimApproval(ctx, toolCallId, "generate_proposal_pdf");
+        const denied = await claimApproval(ctx, toolCallId, "generate_proposal_pdf", {version_id,label});
         if (denied) return { changed: false, created: false, message: denied };
         if (!/^[0-9a-f-]{36}$/i.test(version_id)) return { created: false, message: "That is not a valid version id." };
         const { generateProposalDocument } = await import("@/lib/proposals/documents.server");
@@ -1147,7 +1158,7 @@ export function buildBusinessOperations(ctx: BusinessOperationContext) {
         .strict(),
       needsApproval: true,
       execute: async (args, { toolCallId }) => {
-        const denied = await claimApproval(ctx, toolCallId, "create_task");
+        const denied = await claimApproval(ctx, toolCallId, "create_task", args);
         if (denied) return { changed: false, created: false, message: denied };
         const title = short(args.title, 200);
         if (!title) return { created: false, message: "A task needs a title before it can be saved." };
@@ -1238,7 +1249,7 @@ export function buildBusinessOperations(ctx: BusinessOperationContext) {
         .strict(),
       needsApproval: true,
       execute: async (args, { toolCallId }) => {
-        const denied = await claimApproval(ctx, toolCallId, "create_customer");
+        const denied = await claimApproval(ctx, toolCallId, "create_customer", args);
         if (denied) return { created: false, message: denied };
         const first = short(args.first_name, 80);
         const last = short(args.last_name, 80);
@@ -1317,7 +1328,7 @@ export function buildBusinessOperations(ctx: BusinessOperationContext) {
         .strict(),
       needsApproval: true,
       execute: async (args, { toolCallId }) => {
-        const denied = await claimApproval(ctx, toolCallId, "create_opportunity");
+        const denied = await claimApproval(ctx, toolCallId, "create_opportunity", args);
         if (denied) return { created: false, message: denied };
         const name = short(args.name, 160);
         if (!name) return { created: false, message: "An opportunity needs a name." };
@@ -1354,7 +1365,7 @@ export function buildBusinessOperations(ctx: BusinessOperationContext) {
       inputSchema: z.object({ opportunity_id: z.string(), project_id: z.string(), name: z.string() }).strict(),
       needsApproval: true,
       execute: async (args, { toolCallId }) => {
-        const denied = await claimApproval(ctx, toolCallId, "start_bid");
+        const denied = await claimApproval(ctx, toolCallId, "start_bid", args);
         if (denied) return { created: false, message: denied };
         const opp = UUID.test(args.opportunity_id) ? args.opportunity_id : null;
         const proj = UUID.test(args.project_id) ? args.project_id : null;
@@ -1386,7 +1397,7 @@ export function buildBusinessOperations(ctx: BusinessOperationContext) {
         .strict(),
       needsApproval: true,
       execute: async (args, { toolCallId }) => {
-        const denied = await claimApproval(ctx, toolCallId, "log_communication");
+        const denied = await claimApproval(ctx, toolCallId, "log_communication", args);
         if (denied) return { created: false, message: denied };
         const type = String(args.related_type).toLowerCase();
         if (!["lead", "opportunity", "project"].includes(type) || !UUID.test(args.related_id))
@@ -1413,7 +1424,7 @@ export function buildBusinessOperations(ctx: BusinessOperationContext) {
       inputSchema: z.object({ record_type: z.string(), record_id: z.string(), status: z.string() }).strict(),
       needsApproval: true,
       execute: async (args, { toolCallId }) => {
-        const denied = await claimApproval(ctx, toolCallId, "update_record_status");
+        const denied = await claimApproval(ctx, toolCallId, "update_record_status", args);
         if (denied) return { changed: false, message: denied };
         const type = String(args.record_type).toLowerCase();
         const status = String(args.status).toUpperCase();
@@ -1491,7 +1502,7 @@ export function buildBusinessOperations(ctx: BusinessOperationContext) {
         .strict(),
       needsApproval: true,
       execute: async (args, { toolCallId }) => {
-        const denied = await claimApproval(ctx, toolCallId, "update_media");
+        const denied = await claimApproval(ctx, toolCallId, "update_media", args);
         if (denied) return { changed: false, message: denied };
         const ids = args.media_ids.filter((id) => UUID.test(id)).slice(0, 50);
         if (!ids.length) return { changed: false, message: "Choose the assets first (use find_media)." };
@@ -1548,6 +1559,7 @@ export const TOOL_LABELS: Record<string, string> = {
   proposal_status: "Check proposals",
   review_estimate: "Review estimate",
   change_draft_scope: "Change draft estimate",
+  preview_selected_rate: "Preview selected catalog rate",
   find_trade_rates: "Find labor or subcontract rates",
   find_vendor_prices: "Vendor prices",
   what_if_estimate: "What-if pricing",

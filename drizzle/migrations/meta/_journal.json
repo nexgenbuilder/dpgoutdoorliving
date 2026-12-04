@@ -183,6 +183,27 @@
       "when": 1796342400025,
       "tag": "0025_agent_owner_visibility",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "tag": "0026_profile_activation_guard",
+      "version": "7",
+      "when": 1796342400026,
+      "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "tag": "0027_reviewed_catalog_rate",
+      "version": "7",
+      "when": 1796342400027,
+      "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "tag": "0028_bind_approval_arguments",
+      "version": "7",
+      "when": 1796342400028,
+      "breakpoints": true
     }
   ]
 }

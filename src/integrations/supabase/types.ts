@@ -4653,6 +4653,10 @@ export type Database = {
         Args: { _communication_id: string; _user_ids: string[] }
         Returns: number
       }
+      apply_reviewed_catalog_rate: {
+        Args: { _version_id: string; _scope_id: string; _line_id: string; _version_revision: string; _scope_revision: string; _line_revision: string; _quote: Json; _review_state: Json }
+        Returns: string
+      }
       assert_estimate_editable: {
         Args: { _version_id: string }
         Returns: undefined
