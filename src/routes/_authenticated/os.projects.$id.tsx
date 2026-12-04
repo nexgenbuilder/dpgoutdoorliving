@@ -1,3 +1,4 @@
+import { ProjectFieldReports } from "@/components/os/project-field-reports";
 import { ConstructionPlanningCard } from "@/components/os/construction-planning-card";
 import { ConstructionBriefCard } from "@/components/os/construction-brief-card";
 import { ProjectPhotos } from "@/components/os/project-photos";
@@ -609,6 +610,8 @@ function ProjectDetail() {
           </div>
         </OsCard>
       ) : null}
+
+      {tab === "activity" ? <ProjectFieldReports key={p.id} projectId={p.id} status={p.status}/> : null}
 
       {tab === "activity" ? (
         <OsCard>
