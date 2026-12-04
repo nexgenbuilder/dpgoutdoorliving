@@ -1,3 +1,4 @@
+import {loadEmployeeCommunicationBrief} from "../employee-communication-brief-data";
 import {prepareCorrespondence} from "../correspondence-data";
 import { loadCommunicationHistory, loadFollowUpReview, findCommunicationRecords } from "../communication-intelligence-data";
 import { findTradeRates } from "../estimating/trade-rates.server";
@@ -595,6 +596,11 @@ export function buildBusinessOperations(ctx: BusinessOperationContext) {
       description:"Prepare an editable customer email starting point and saved evidence for one exact contact, lead, opportunity or project. Choose proposal follow-up, project update, payment reminder or general response. Does not save, send, confirm payment or attach documents. Evidence is for employee review, not automatic customer disclosure.",
       inputSchema:z.object({record_type:z.enum(["contact","lead","opportunity","project"]),record_id:z.string(),purpose:z.enum(["proposal_follow_up","project_update","payment_reminder","general_response"])}).strict(),
       execute:async({record_type,record_id,purpose})=>prepareCorrespondence(ctx.supabase,record_type,record_id,purpose,ctx.userId),
+    }),
+    my_communication_brief: defineOperation({
+      description:"Review only the authenticated employee's recorded mentions, unread notifications and open assigned tasks. Distinguishes communication tags, unread alerts and work obligations. No other employee ID accepted and no acknowledgment or task completion performed.",
+      inputSchema:z.object({}).strict(),
+      execute:async()=>loadEmployeeCommunicationBrief(ctx.supabase,new Date(),ctx.userId),
     }),
     communication_history: defineOperation({
       description:"Review saved communication history for an exact contact, lead, opportunity or project ID. Contact history expands explicit links; project/lead/opportunity history stays on that record. Distinguishes drafts and recorded notes from logged correspondence; not a connected mailbox.",
@@ -1513,6 +1519,7 @@ export const TOOL_LABELS: Record<string, string> = {
   material_needs: "Material needs",
   customer_history: "Customer history",
   communication_history: "Communication history",
+  my_communication_brief: "My communication briefing",
   prepare_correspondence: "Prepare correspondence",
   find_communication_records: "Find communication records",
   follow_up_gaps: "Follow-up gaps",
