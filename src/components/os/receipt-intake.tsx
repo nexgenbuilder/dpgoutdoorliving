@@ -1,5 +1,6 @@
-import {useState} from "react";
-import {useQuery,useMutation} from "@tanstack/react-query";
+import {useEffect,useState} from "react";
+import {useQuery,useMutation,useQueryClient} from "@tanstack/react-query";
+import {postReviewedReceiptFn} from "@/lib/receipts/receipt-post.functions";
 import {useServerFn} from "@tanstack/react-start";
 import {supabase} from "@/integrations/supabase/client";
 import {useCanWrite} from "@/lib/os-permissions";
@@ -15,7 +16,19 @@ export function ReceiptIntake(){
  const {data:session}=useOsSession(),permission=useCanWrite("finance"),extract=useServerFn(extractReceiptFn);
  const projects=useQuery({queryKey:["expense-projects",session?.userId],enabled:permission.data===true&&!!session?.userId,queryFn:()=>loadExpenseProjects(supabase)});
  const [file,setFile]=useState<File|null>(null),[draft,setDraft]=useState<ReceiptDraft>(blank),[project,setProject]=useState(""),[category,setCategory]=useState("");
+ const qc=useQueryClient(),post=useServerFn(postReviewedReceiptFn);
+ const [id,setId]=useState(()=>crypto.randomUUID()),[sourceUrl,setSourceUrl]=useState<string|null>(null);
+ const [confirmed,setConfirmed]=useState(false),[duplicateAck,setDuplicateAck]=useState(false),[savedId,setSavedId]=useState<string|null>(null);
  const review=reviewReceipt(draft);
+ useEffect(()=>{if(!file){setSourceUrl(null);return;}const url=URL.createObjectURL(file);setSourceUrl(url);return()=>URL.revokeObjectURL(url);},[file]);
+ useEffect(()=>{setConfirmed(false);setDuplicateAck(false);},[draft,project,category,file]);
+ const posting=useMutation({mutationFn:async()=>{
+   if(!confirmed||!review.valid||!file||file.size>4*1024*1024||!["image/jpeg","image/png","image/webp"].includes(file.type)||!category.trim()||!project||!projects.data||project!=="company"&&!projects.data.some(p=>p.id===project))throw Error("Review the original, amounts, category and project before posting.");
+   const {data}=await supabase.auth.getSession();if(!data.session)throw Error("Sign in again.");
+   return post({data:{id,mime:file.type as "image/jpeg"|"image/png"|"image/webp",base64:await encode(file),review:draft,projectId:project==="company"?null:project,category:category.trim(),duplicateAcknowledged:duplicateAck},headers:{Authorization:"Bearer "+data.session.access_token}});
+ },onSuccess:r=>{setSavedId(r.expenseId);for(const key of ["os-financials","os-financial-record","os-project","os-projects","os-reports","os-command-center","os-accounting-workspace"])void qc.invalidateQueries({queryKey:[key]});}});
+ const reset=()=>{setId(crypto.randomUUID());setFile(null);setDraft(blank());setProject("");setCategory("");setSavedId(null);setConfirmed(false);setDuplicateAck(false);posting.reset();scan.reset();};
+
  const scan=useMutation({mutationFn:async()=>{
    if(!file||file.size>4*1024*1024||!["image/jpeg","image/png","image/webp"].includes(file.type))throw Error("Choose a JPEG, PNG or WebP image up to 4 MB.");
    const {data}=await supabase.auth.getSession();if(!data.session)throw Error("Sign in again.");
@@ -25,12 +38,13 @@ export function ReceiptIntake(){
  const set=(key:"vendor"|"date"|"receiptNumber"|"currency"|"subtotal"|"tax"|"discount"|"otherCharges"|"total",value:string)=>setDraft(d=>({...d,[key]:value||null}));
  if(permission.data!==true)return null;
  return <OsCard className="mb-5 space-y-4">
- <OsSectionTitle>Itemized receipt intake — review draft</OsSectionTitle>
- <p className="text-sm text-muted-foreground">Scan a receipt photo or enter every purchase line manually. AI output is editable and must be checked against the original. This review does not post an expense or retain the original file.</p>
- <div className="flex flex-wrap items-end gap-3"><OsInput label="Receipt image" type="file" accept="image/jpeg,image/png,image/webp" disabled={scan.isPending} onChange={e=>{setFile(e.target.files?.[0]??null);scan.reset();}}/><OsButton disabled={!file||scan.isPending} onClick={()=>scan.mutate()}>{scan.isPending?"Reading receipt…":"Extract itemized receipt"}</OsButton></div>
+ <OsSectionTitle>Itemized receipt intake</OsSectionTitle>
+ <p className="text-sm text-muted-foreground">Scan a receipt photo or enter every purchase line manually. AI output is editable and must be checked against the original. Confirm all lines and choose a project or company expense. Posting retains the original privately and creates one expense.</p>
+ <div className="flex flex-wrap items-end gap-3"><OsInput label="Receipt image" type="file" accept="image/jpeg,image/png,image/webp" disabled={scan.isPending||posting.isPending||!!savedId} onChange={e=>{setFile(e.target.files?.[0]??null);setDraft(blank());setId(crypto.randomUUID());scan.reset();posting.reset();}}/><OsButton disabled={!file||scan.isPending||posting.isPending||!!savedId} onClick={()=>scan.mutate()}>{scan.isPending?"Reading receipt…":"Extract itemized receipt"}</OsButton></div>
  {scan.error&&<p role="alert" className="text-sm text-destructive">{scan.error.message}</p>}
  {draft.warnings.length>0&&<div className="text-sm text-accent">{draft.warnings.map((w,i)=><p key={i}>{w}</p>)}</div>}
- <fieldset disabled={scan.isPending} className="space-y-4">
+ {sourceUrl&&<details><summary className="cursor-pointer text-sm font-medium">Review original image</summary><img src={sourceUrl} alt="Uploaded original receipt" className="mt-2 max-h-[480px] max-w-full object-contain"/></details>}
+ <fieldset disabled={scan.isPending||posting.isPending||!!savedId} className="space-y-4">
  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
  <OsInput label="Vendor" value={draft.vendor??""} onChange={e=>set("vendor",e.target.value)}/>
  <OsInput label="Receipt date" type="date" value={draft.date??""} onChange={e=>set("date",e.target.value)}/>
@@ -52,7 +66,11 @@ export function ReceiptIntake(){
  {projects.error&&<p role="alert" className="text-sm text-destructive">Unable to load project choices.</p>}
  <div className="grid gap-3 sm:grid-cols-3"><OsField label="Item subtotal" value={review.itemSubtotal===null?"Needs review":money(review.itemSubtotal)}/><OsField label="Calculated total" value={review.expectedTotal===null?"Needs review":money(review.expectedTotal)}/><OsField label="Difference" value={review.difference===null?"Unknown":money(review.difference)}/></div>
  {review.issues.map(issue=><p key={issue} className="text-sm text-muted-foreground">{issue}</p>)}
- <p className="text-sm font-medium">{review.valid&&project&&category.trim()?"Amounts reconcile; proposed attribution selected. Review against original before posting in the future intake workflow.":"Draft needs review and attribution."}</p>
- <p className="text-xs text-muted-foreground">No expense is saved from this draft. Private receipt retention and transactional line-item posting are the next increment. Selecting another tab discards this local draft.</p>
+ {savedId?<div role="status" className="space-y-2"><p className="font-medium">Expense posted with original receipt and reviewed purchase lines.</p><OsButton onClick={reset}>Start another receipt</OsButton></div>:<div className="space-y-3">
+ <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={confirmed} disabled={posting.isPending||scan.isPending} onChange={e=>setConfirmed(e.target.checked)}/><span>I compared every purchase line and total to the original image, resolved any recognition warnings, and confirmed the category and project attribution.</span></label>
+ <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={duplicateAck} disabled={posting.isPending} onChange={e=>setDuplicateAck(e.target.checked)}/><span>I reviewed any matching vendor/date/amount expenses and confirmed this is a distinct purchase. Leave unchecked unless that review was performed.</span></label>
+ {posting.error&&<p role="alert" className="text-sm text-destructive">{posting.error.message}</p>}
+ <OsButton disabled={!confirmed||!review.valid||!file||!project||!category.trim()||!projects.data||posting.isPending||scan.isPending} onClick={()=>posting.mutate()}>{posting.isPending?"Posting expense…":"Confirm and post expense"}</OsButton>
+ <p className="text-xs text-muted-foreground">No expense is saved until posting succeeds. If a request fails, retry the unchanged draft. An original file may already be retained; exact duplicates are blocked. Leaving this tab discards local edits.</p></div>}
  </OsCard>;
 }
