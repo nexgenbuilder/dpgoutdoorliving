@@ -469,12 +469,12 @@ export function buildBusinessOperations(ctx: BusinessOperationContext) {
     financial_period_report: defineOperation({
       description:"Compare dated financial activity for an explicit inclusive Pacific calendar range (1–366 days, no future dates) with its immediately preceding equal-length range. Separately show current saved receivables and lifetime project forecasts, trends, expense categories and project comparisons. Not a historical statement or net cash flow. Requires active finance permission.",
       inputSchema:z.object({start_date:z.string(),end_date:z.string()}).strict(),
-      execute:async({start_date,end_date})=>loadFinancialPeriod(ctx.supabase,{start:start_date,end:end_date}),
+      execute:async({start_date,end_date})=>loadFinancialPeriod(ctx.supabase,{start:start_date,end:end_date},new Date(),ctx.userId),
     }),
     financial_exception_review: defineOperation({
       description:"Review all visible financial records for actual unpaid invoice aging, payment allocation discrepancies, recorded project cost overruns, missing receipt references and possible duplicate expenses. Requires finance management permission; advisory only, no edits.",
       inputSchema:z.object({}).strict(),
-      execute:async()=>loadFinancialReview(ctx.supabase),
+      execute:async()=>loadFinancialReview(ctx.supabase,new Date(),ctx.userId),
     }),
     project_financials: defineOperation({
       description:
