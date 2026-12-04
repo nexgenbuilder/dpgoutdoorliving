@@ -7,6 +7,7 @@ export const OPERATION_METADATA = {
   project_financials: { module: "finance", risk: "sensitive", scopes: ["projects.read","finance.read"] },
   material_needs: { module: "projects", risk: "internal", scopes: ["projects.read","materials.read"] },
   find_communication_records: { module: "communications", risk: "sensitive", scopes: ["crm.read","projects.read"] },
+  prepare_correspondence: { module: "communications", risk: "sensitive", scopes: ["crm.read","projects.read","work.read"] },
   communication_history: { module: "communications", risk: "sensitive", scopes: ["crm.read","projects.read","work.read"] },
   customer_history: { module: "crm", risk: "sensitive", scopes: ["crm.read","projects.read","finance.read"] },
   follow_up_gaps: { module: "crm", risk: "sensitive", scopes: ["crm.read","work.read"] },

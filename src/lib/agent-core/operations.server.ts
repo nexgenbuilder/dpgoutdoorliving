@@ -1,3 +1,4 @@
+import {prepareCorrespondence} from "../correspondence-data";
 import { loadCommunicationHistory, loadFollowUpReview, findCommunicationRecords } from "../communication-intelligence-data";
 import { findTradeRates } from "../estimating/trade-rates.server";
 import { studioProgress } from "../estimating/studio-progress";
@@ -589,6 +590,11 @@ export function buildBusinessOperations(ctx: BusinessOperationContext) {
       description:"Discover saved contact, lead, opportunity or project IDs from a name or code before reviewing communication history. Returns all matching counts and bounded candidates; never auto-selects ambiguous identities.",
       inputSchema:z.object({record_type:z.enum(["all","contact","lead","opportunity","project"]),term:z.string()}).strict(),
       execute:async({record_type,term})=>findCommunicationRecords(ctx.supabase,record_type,term,ctx.userId),
+    }),
+    prepare_correspondence: defineOperation({
+      description:"Prepare an editable customer email starting point and saved evidence for one exact contact, lead, opportunity or project. Choose proposal follow-up, project update, payment reminder or general response. Does not save, send, confirm payment or attach documents. Evidence is for employee review, not automatic customer disclosure.",
+      inputSchema:z.object({record_type:z.enum(["contact","lead","opportunity","project"]),record_id:z.string(),purpose:z.enum(["proposal_follow_up","project_update","payment_reminder","general_response"])}).strict(),
+      execute:async({record_type,record_id,purpose})=>prepareCorrespondence(ctx.supabase,record_type,record_id,purpose,ctx.userId),
     }),
     communication_history: defineOperation({
       description:"Review saved communication history for an exact contact, lead, opportunity or project ID. Contact history expands explicit links; project/lead/opportunity history stays on that record. Distinguishes drafts and recorded notes from logged correspondence; not a connected mailbox.",
@@ -1507,6 +1513,7 @@ export const TOOL_LABELS: Record<string, string> = {
   material_needs: "Material needs",
   customer_history: "Customer history",
   communication_history: "Communication history",
+  prepare_correspondence: "Prepare correspondence",
   find_communication_records: "Find communication records",
   follow_up_gaps: "Follow-up gaps",
   team_workload: "Team workload",
