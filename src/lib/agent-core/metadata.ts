@@ -7,6 +7,7 @@ export const OPERATION_METADATA = {
   preview_project_target: { module: "projects", risk: "internal", scopes: ["projects.read","work.read"] },
   preview_change_impact: { module: "projects", risk: "sensitive", scopes: ["projects.read","finance.read"] },
   find_subcontractor_candidates: { module: "projects", risk: "sensitive", scopes: ["projects.read","estimating.read"] },
+  project_field_reports: { module: "projects", risk: "sensitive", scopes: ["projects.read","work.read"] },
   construction_brief: { module: "projects", risk: "sensitive", scopes: ["projects.read","work.read","finance.read","materials.read"] },
   project_financials: { module: "finance", risk: "sensitive", scopes: ["projects.read","finance.read"] },
   material_needs: { module: "projects", risk: "internal", scopes: ["projects.read","materials.read"] },

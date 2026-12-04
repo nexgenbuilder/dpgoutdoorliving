@@ -1,3 +1,4 @@
+import { loadFieldReports } from "../field-report-data";
 import { previewProjectTarget, previewSavedChange, findTradeCandidates } from "../construction-planning-data";
 import { loadConstructionBrief, loadConstructionPortfolio, loadAllocationBrief } from "../construction-brief-data";
 import { findTradeRates } from "../estimating/trade-rates.server";
@@ -545,6 +546,16 @@ export function buildBusinessOperations(ctx: BusinessOperationContext) {
       description:"Find active saved subcontractors matching a trade or name and review recorded compliance expiration dates for a proposed work date. Catalog records do not confirm availability, qualifications or assignment.",
       inputSchema:z.object({trade:z.string(),needed_date:z.string()}).strict(),
       execute:async({trade,needed_date})=>findTradeCandidates(ctx.supabase,trade,needed_date),
+    }),
+    project_field_reports: defineOperation({
+      description:"Read saved daily field reports and open linked employee handoff tasks for a named project. Observed progress is not the official project percentage; report attribution is recorded, not independently verified.",
+      inputSchema:z.object({project:z.string()}).strict(),
+      execute:async({project})=>{
+        if(!project.trim())return {found:false,message:"Choose a project."};
+        const matches=await findProject(ctx,project);
+        if(matches.length!==1)return {found:false,ambiguous:matches.length>1,candidates:matches.map(r=>({name:r.name,code:r.project_code}))};
+        return {found:true,...await loadFieldReports(ctx.supabase,matches[0]!.id),path:`/os/projects/${matches[0]!.id}?view=activity`};
+      },
     }),
     construction_brief: defineOperation({
       description:"Daily construction briefing: named project or empty string for live portfolio. Uses saved target dates, tasks, milestones, material allocations and change orders. Never infers critical-path delays or delivery.",
@@ -1524,6 +1535,7 @@ export const TOOL_LABELS: Record<string, string> = {
   business_snapshot: "Company snapshot",
   sales_pipeline: "Sales pipeline",
   construction_brief: "Construction briefing",
+  project_field_reports: "Read field reports and handoffs",
   preview_project_target: "Preview project target",
   preview_change_impact: "Preview change-order impact",
   find_subcontractor_candidates: "Find subcontractor candidates",
