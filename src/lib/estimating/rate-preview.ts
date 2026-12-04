@@ -67,5 +67,5 @@ export async function previewSelectedRate(db:BusinessOperationContext["supabase"
   const linked=selection.kind==="MATERIAL"?line.material_id:selection.kind==="LABOR"?line.labor_class_id:line.subcontractor_id;
   if(linked && linked!==quote.entityId) throw new Error("The rate belongs to a different material or trade.");
   const asOf=new Date().toISOString().slice(0,10);
-  return {selection,asOf,versionRevision:loaded.version.updated_at,scopeRevision:scope.updated_at,lineRevision:line.updated_at,quote, ...compareSelectedRate(loaded.input,scope.id,line.id,quote,asOf), note:"Read-only preview at the saved selling price. Refresh before applying; human selection is required. Not approval or a saved rate."};
+  return {selection,asOf,versionRevision:loaded.version.updated_at,scopeRevision:scope.updated_at,lineRevision:line.updated_at,quote,reviewState:loaded.reviewState, ...compareSelectedRate(loaded.input,scope.id,line.id,quote,asOf), note:"Read-only preview at the saved selling price. Refresh before applying; human selection is required. Not approval or a saved rate."};
 }

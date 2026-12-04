@@ -980,7 +980,7 @@ export function buildBusinessOperations(ctx: BusinessOperationContext) {
     preview_selected_rate: defineOperation({
       description:"Preview one current material, hourly labor or subcontract rate on an existing cost line in an editable version. Return exact selected rate, scope and line revisions and whole-estimate before/after profitability. Never writes; the estimator must review and apply in Bid Studio.",
       inputSchema:z.object({version_id:z.string(),scope_id:z.string(),line_id:z.string(),kind:z.enum(["MATERIAL","LABOR","SUBCONTRACT"]),rate_id:z.string()}).strict(),
-      execute:async selection=>previewSelectedRate(ctx.supabase,selection),
+      execute:async selection=>{ const {reviewState: _reviewState,...preview}=await previewSelectedRate(ctx.supabase,selection); return preview; },
     }),
 
     find_trade_rates: defineOperation({
