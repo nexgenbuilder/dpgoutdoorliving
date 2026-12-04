@@ -1,3 +1,5 @@
+import { previewSelectedRate } from "../estimating/rate-preview";
+import { loadReviewInput } from "../estimating/review-input";
 import { inspectBidReadiness } from "../estimating/bid-readiness";
 import { findTradeRates } from "../estimating/trade-rates.server";
 import { studioProgress } from "../estimating/studio-progress";
@@ -780,7 +782,7 @@ export function buildBusinessOperations(ctx: BusinessOperationContext) {
         let proposal: Awaited<ReturnType<typeof loadProposal>>["proposal"] | null = null;
         try { proposal = (await loadProposal(ctx.supabase, version_id)).proposal; } catch { proposal = null; }
         const lines=await readCompleteRows((from,to)=>ctx.supabase.from("estimate_cost_lines")
-          .select("id,scope_id,unit_cost,line_type,allowance_amount,responsibility,basis,basis_source_ref,rate_snapshot,estimate_scopes!inner(version_id)",{count:"exact"})
+          .select("id,scope_id,description,unit_code,unit_cost,line_type,allowance_amount,responsibility,basis,basis_source_ref,rate_snapshot,estimate_scopes!inner(version_id)",{count:"exact"})
           .eq("estimate_scopes.version_id",version_id).order("id").range(from,to));
         const questions=await readCompleteRows((from,to)=>ctx.supabase.from("estimate_open_questions")
           .select("id,question,status,answer,blocks_pricing",{count:"exact"}).eq("version_id",version_id).order("id").range(from,to));
@@ -804,6 +806,7 @@ export function buildBusinessOperations(ctx: BusinessOperationContext) {
           version: version.version_number,
           basePrice: proposal?.baseContractPrice ?? null,
           ...(canCost ? { sellingPrice: Number(version.selling_price) } : {}),
+          ...(canCost === true ? { costLines: lines.map(l=>({id:l.id,scopeId:l.scope_id,type:l.line_type,unit:l.unit_code,description:l.description})) } : {}),
           scopes: scopes.map((x) => ({
             id: x.id,
             name: x.name,
@@ -959,15 +962,11 @@ export function buildBusinessOperations(ctx: BusinessOperationContext) {
         if (!/^[0-9a-f-]{36}$/i.test(a.version_id)) return { ok: false, message: "That is not a valid version id." };
         const { data: canCost } = await ctx.supabase.rpc("can_write", { _module: "estimating" });
         if (!canCost) return { ok: false, message: "Your role cannot see internal cost." };
-        const { data: v } = await ctx.supabase.from("estimate_versions").select("selling_price").eq("id", a.version_id).maybeSingle();
-        if (!v) return { ok: false, message: "That version was not found." };
-        const { data: scopes } = await ctx.supabase.from("estimate_scopes").select("*").eq("version_id", a.version_id);
-        const { data: apps } = await ctx.supabase.from("estimate_factor_applications").select("*").eq("version_id", a.version_id);
-        const ids = (scopes ?? []).map((x) => x.id);
-        const { data: lines } = ids.length ? await ctx.supabase.from("estimate_cost_lines").select("*").in("scope_id", ids) : { data: [] };
-        const { buildEstimateInput } = await import("../estimating/input");
+        if ([a.material_pct,a.labor_pct,a.subcontract_pct,a.quantity_pct].some(n=>!Number.isFinite(n)||n < -100||n>1000) || !Number.isFinite(a.markup_percent) || (a.markup_percent!==-1 && (a.markup_percent<0||a.markup_percent>1000))) return {ok:false,message:"Use percent changes between -100 and 1000; markup must be -1 or 0 to 1000."};
+        const loaded = await loadReviewInput(ctx.supabase,a.version_id);
+        if (!loaded) return {ok:false,message:"That version was not found."};
         const { runScenario } = await import("../estimating/scenarios");
-        const input = buildEstimateInput((scopes ?? []) as never, (lines ?? []) as never, (apps ?? []) as never, Number(v.selling_price) || 0);
+        const input=loaded.input;
         const r = runScenario(input, {
           ratePct: { MATERIAL: a.material_pct, LABOR: a.labor_pct, SUBCONTRACT: a.subcontract_pct },
           quantityPct: a.quantity_pct,
@@ -976,6 +975,12 @@ export function buildBusinessOperations(ctx: BusinessOperationContext) {
         const pick = (x: typeof r.base) => ({ projectedCost: x.projectedCost, sellingPrice: x.sellingPrice, profit: x.projectedProfit, marginPercent: x.marginPercent });
         return { ok: true, saved: pick(r.base), whatIf: pick(r.scenario), costChange: r.costDelta, priceChange: r.priceDelta, profitChange: r.profitDelta, note: "Nothing was saved. This is a what-if." };
       },
+    }),
+
+    preview_selected_rate: defineOperation({
+      description:"Preview one current material, hourly labor or subcontract rate on an existing cost line in an editable version. Return exact selected rate, scope and line revisions and whole-estimate before/after profitability. Never writes; the estimator must review and apply in Bid Studio.",
+      inputSchema:z.object({version_id:z.string(),scope_id:z.string(),line_id:z.string(),kind:z.enum(["MATERIAL","LABOR","SUBCONTRACT"]),rate_id:z.string()}).strict(),
+      execute:async selection=>previewSelectedRate(ctx.supabase,selection),
     }),
 
     find_trade_rates: defineOperation({
@@ -1552,6 +1557,7 @@ export const TOOL_LABELS: Record<string, string> = {
   proposal_status: "Check proposals",
   review_estimate: "Review estimate",
   change_draft_scope: "Change draft estimate",
+  preview_selected_rate: "Preview selected catalog rate",
   find_trade_rates: "Find labor or subcontract rates",
   find_vendor_prices: "Vendor prices",
   what_if_estimate: "What-if pricing",
