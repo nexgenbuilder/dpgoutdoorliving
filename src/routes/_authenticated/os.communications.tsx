@@ -1,3 +1,4 @@
+import {EmployeeCommunicationBrief} from "@/components/os/employee-communication-brief";
 import {ReviewedDraftDetails} from "@/components/os/reviewed-draft-details";
 import { CommunicationIntelligence } from "@/components/os/communication-intelligence";
 import { readCompleteRows } from "@/lib/agent-core/complete-rows";
@@ -173,6 +174,8 @@ function CommunicationsPage() {
     },
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["os-communications"] });
+      void qc.invalidateQueries({ queryKey: ["os-notifications"] });
+      void qc.invalidateQueries({ queryKey: ["os-notifications-page"] });
       setTagged([]);
       setForm({ comm_type: "CALL", direction: "OUTBOUND", subject: "", body: "", relationKey: "" });
     },
@@ -194,6 +197,8 @@ function CommunicationsPage() {
           </OsButton>
         }
       />
+
+      <EmployeeCommunicationBrief/>
 
       <CommunicationIntelligence relations={data?.relations??[]} choicesUnavailable={isLoading||!!error} onPrepare={key=>setComposerRelation(data?.relations.find(r=>r.key===key)??null)}/>
 
