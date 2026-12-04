@@ -1,18 +1,10 @@
+import {EmployeeCapabilityProfile} from "@/components/os/employee-capability-profile";
 import { createFileRoute, Outlet, useNavigate, useRouterState } from "@tanstack/react-router";
-import { ArrowRight, Plus } from "lucide-react";
+import { Plus } from "lucide-react";
 
 import { OsCard, OsPageHeader } from "@/components/os/os-ui";
 import { AssistantRail } from "@/components/os/assistant-rail";
 import { useCreateAssistantThread } from "@/lib/assistant/conversations";
-
-const EXAMPLES = [
-  "What needs my attention today?",
-  "Which proposals have gone quiet?",
-  "What's still owed to us?",
-  "Who hasn't been followed up with?",
-  "What materials does the active job still need?",
-  "What should the team chase today?",
-];
 
 export const Route = createFileRoute("/_authenticated/os/ask")({
   head: () => ({
@@ -71,7 +63,7 @@ function AssistantLanding() {
         <OsPageHeader
           eyebrow="Assistant"
           title="DPG Intelligence"
-          subtitle="Ask about the pipeline, a customer, a job, materials still needed, money owed, or what the team should chase today. Every conversation is saved to your account."
+          subtitle="Ask about the business records and responsibilities available to your verified employee role. Conversations are saved to your account."
         />
 
         <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
@@ -97,25 +89,8 @@ function AssistantLanding() {
             </button>
           </OsCard>
 
-          <OsCard className="p-6">
-            <p className="text-[10px] font-semibold tracking-[0.18em] text-muted-foreground">
-              PEOPLE ASK THINGS LIKE
-            </p>
-            <div className="mt-4 grid gap-2.5">
-              {EXAMPLES.map((example) => (
-                <button
-                  key={example}
-                  type="button"
-                  disabled={create.isPending}
-                  onClick={() => start(example)}
-                  className="group flex items-center justify-between gap-3 rounded-md border border-[var(--os-border)] bg-[var(--os-surface)] px-4 py-3 text-left text-[13px] text-foreground/90 transition-colors hover:border-[var(--os-accent)] disabled:opacity-60"
-                >
-                  {example}
-                  <ArrowRight className="size-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5" />
-                </button>
-              ))}
-            </div>
-          </OsCard>
+          <EmployeeCapabilityProfile onExample={start}/>
+
         </div>
       </div>
     </div>

@@ -1,3 +1,4 @@
+import {EmployeePackCatalog} from "./employee-capability-profile";
 import { useState, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Bot, KeyRound, ShieldCheck, Plug, Activity, ChevronRight } from "lucide-react";
@@ -65,6 +66,7 @@ function OwnerAgentCenter({employeeId}:{employeeId:string}){
   function create(e:FormEvent){e.preventDefault();if(consent&&eligible.length)void mutate({action:"create",provider,label,scopes,days,consent:true});}
   return <div className="space-y-6">
     <OsPageHeader eyebrow="DPG OS / Intelligence" title="Agent Center" subtitle="Connect personal AI agents to DPG. Manage their permissions, authorization and execution history."/>
+    <EmployeePackCatalog/>
     {!available&&<OsCard className="border-accent/40"><div className="flex items-start gap-3"><ShieldCheck className="mt-0.5 h-5 w-5 text-accent"/><div><h2 className="font-semibold">{query.isLoading?"Checking connection setup":"Connection setup is not available"}</h2><p className="mt-1 text-sm text-muted-foreground">{query.isLoading?"Checking infrastructure…":(query.error?.message??"The pilot backend is unavailable.")}</p><button className={secondary+" mt-3"} onClick={()=>void query.refetch()} disabled={query.isFetching}>Check availability</button></div></div></OsCard>}
     {available&&<>
       <PilotMfa onVerified={()=>void query.refetch()}/>
