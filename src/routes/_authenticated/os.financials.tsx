@@ -1,3 +1,6 @@
+import { ReceiptIntake } from "@/components/os/receipt-intake";
+import { ExpenseProjectAssignment } from "@/components/os/expense-project-assignment";
+import { FinancialExceptionReview } from "@/components/os/financial-exception-review";
 import { calcProjectPortfolio } from "@/lib/estimating/calc";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
@@ -157,6 +160,8 @@ function FinancialsPage() {
         onChange={setTab}
       />
 
+      {tab === "overview" ? <FinancialExceptionReview/> : null}
+
       {tab === "overview" ? (
         <div className="grid gap-4 lg:grid-cols-2">
           <OsCard>
@@ -286,6 +291,8 @@ function FinancialsPage() {
         </OsCard>
       ) : null}
 
+      {tab === "expenses" ? <ReceiptIntake/> : null}
+
       {tab === "expenses" ? (
         <OsCard className="overflow-x-auto p-0">
           <OsTable head={["Vendor", "Category", "Project", "Date", "Method", "Amount", "Actions"]}>
@@ -302,7 +309,7 @@ function FinancialsPage() {
                   {money(Number(e.amount ?? 0))}
                 </td>
                 <td>
-                  <OsFinancialRecordButton kind="expenses" id={e.id} />
+                  <div className="flex flex-wrap gap-2"><OsFinancialRecordButton kind="expenses" id={e.id} /><ExpenseProjectAssignment expenseId={e.id} currentProject={e.project_id}/></div>
                 </td>
               </tr>
             ))}

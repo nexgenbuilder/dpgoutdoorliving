@@ -4,6 +4,8 @@ export const OPERATION_METADATA = {
   business_snapshot: { module: "intelligence", risk: "sensitive", scopes: ["crm.read","projects.read","finance.read","work.read"] },
   sales_pipeline: { module: "crm", risk: "sensitive", scopes: ["crm.read"] },
   project_overview: { module: "projects", risk: "sensitive", scopes: ["projects.read","work.read","finance.read"] },
+  financial_period_report: { module: "finance", risk: "sensitive", scopes: ["finance.read","projects.read"] },
+  financial_exception_review: { module: "finance", risk: "sensitive", scopes: ["finance.read","projects.read"] },
   project_financials: { module: "finance", risk: "sensitive", scopes: ["projects.read","finance.read"] },
   material_needs: { module: "projects", risk: "internal", scopes: ["projects.read","materials.read"] },
   customer_history: { module: "crm", risk: "sensitive", scopes: ["crm.read","projects.read","finance.read"] },
