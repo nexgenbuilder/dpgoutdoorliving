@@ -1,3 +1,4 @@
+import {ReviewedDraftDetails} from "@/components/os/reviewed-draft-details";
 import { CommunicationIntelligence } from "@/components/os/communication-intelligence";
 import { readCompleteRows } from "@/lib/agent-core/complete-rows";
 import { createFileRoute, Link } from "@tanstack/react-router";
@@ -475,6 +476,7 @@ function CommunicationsPage() {
                   Close
                 </OsButton>
               </div>
+              {selected.status==="DRAFT_LOGGED"&&<ReviewedDraftDetails id={selected.id}/>}
               <p className="mt-5 whitespace-pre-wrap text-sm text-foreground">
                 {selected.body || "No message body recorded."}
               </p>
