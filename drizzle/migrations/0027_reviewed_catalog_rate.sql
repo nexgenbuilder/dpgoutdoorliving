@@ -86,6 +86,8 @@ BEGIN
     OR (actual->>'burden')::numeric<0 OR (actual->>'burden') IN ('NaN','Infinity','-Infinity')
     OR (kind<>'LABOR' AND l.quantity<=0) THEN RAISE EXCEPTION 'Rate changed, expired or no longer matches; review again.'; END IF;
 
+  IF l.rate_snapshot @> actual AND l.unit_cost=(actual->>'rate')::numeric AND (kind<>'LABOR' OR l.burden_factor=(actual->>'burden')::numeric) THEN RAISE EXCEPTION 'This rate is already applied.'; END IF;
+
   UPDATE public.estimate_cost_lines SET
     unit_cost=(actual->>'rate')::numeric,
     burden_factor=CASE WHEN kind='LABOR' THEN (actual->>'burden')::numeric ELSE l.burden_factor END,

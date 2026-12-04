@@ -208,18 +208,20 @@ async function customerMatches(ctx: BusinessOperationContext, name: string, emai
  * One-time, 15-minute approval claim for write tools. Returns a refusal
  * message, or null when the action may run (and is now marked used).
  */
-async function claimApproval(ctx: BusinessOperationContext, toolCallId: string, tool: string): Promise<string | null> {
+async function claimApproval(ctx: BusinessOperationContext, toolCallId: string, tool: string, args: unknown): Promise<string | null> {
   const { data: row } = await ctx.supabase
     .from("ai_action_requests")
-    .select("tool, user_id, expires_at, used_at")
+    .select("tool, user_id, expires_at, used_at, args")
     .eq("tool_call_id", toolCallId)
     .maybeSingle();
-  const check = checkApproval(row, { tool, userId: ctx.userId });
+  const check = checkApproval(row, { tool, userId: ctx.userId, args });
   if (!check.ok) return check.message;
   const { data: claimed } = await ctx.supabase
     .from("ai_action_requests")
     .update({ used_at: new Date().toISOString(), outcome: "approved" })
     .eq("tool_call_id", toolCallId)
+    .eq("user_id",ctx.userId).eq("tool",tool)
+    .gt("expires_at",new Date().toISOString())
     .is("used_at", null)
     .select("id");
   if (!claimed?.length) return "This action was already approved and carried out once. It will not run again.";
@@ -845,7 +847,7 @@ export function buildBusinessOperations(ctx: BusinessOperationContext) {
         .strict(),
       needsApproval: true,
       execute: async (args, { toolCallId }) => {
-        const denied = await claimApproval(ctx, toolCallId, "change_draft_scope");
+        const denied = await claimApproval(ctx, toolCallId, "change_draft_scope", args);
         if (denied) return { changed: false, created: false, message: denied };
         const uuid = /^[0-9a-f-]{36}$/i;
         if (!uuid.test(args.version_id)) return { changed: false, message: "That is not a valid version id." };
@@ -913,7 +915,7 @@ export function buildBusinessOperations(ctx: BusinessOperationContext) {
       inputSchema: z.object({ version_id: z.string(), scope_id: z.string(), question: z.string(), blocks_pricing: z.boolean() }).strict(),
       needsApproval: true,
       execute: async (args, { toolCallId }) => {
-        const denied = await claimApproval(ctx, toolCallId, "add_open_question");
+        const denied = await claimApproval(ctx, toolCallId, "add_open_question", args);
         if (denied) return { added: false, message: denied };
         const uuid = /^[0-9a-f-]{36}$/i;
         if (!uuid.test(args.version_id)) return { added: false, message: "That is not a valid version id." };
@@ -1041,7 +1043,7 @@ export function buildBusinessOperations(ctx: BusinessOperationContext) {
         .strict(),
       needsApproval: true,
       execute: async (args, { toolCallId }) => {
-        const denied = await claimApproval(ctx, toolCallId, "add_cost_line");
+        const denied = await claimApproval(ctx, toolCallId, "add_cost_line", args);
         if (denied) return { added: false, message: denied };
         const uuid = /^[0-9a-f-]{36}$/i;
         if (!uuid.test(args.version_id) || !uuid.test(args.scope_id)) return { added: false, message: "Choose a valid version and scope." };
@@ -1112,7 +1114,7 @@ export function buildBusinessOperations(ctx: BusinessOperationContext) {
       inputSchema: z.object({ version_id: z.string(), label: z.string() }).strict(),
       needsApproval: true,
       execute: async ({ version_id, label }, { toolCallId }) => {
-        const denied = await claimApproval(ctx, toolCallId, "generate_proposal_pdf");
+        const denied = await claimApproval(ctx, toolCallId, "generate_proposal_pdf", {version_id,label});
         if (denied) return { changed: false, created: false, message: denied };
         if (!/^[0-9a-f-]{36}$/i.test(version_id)) return { created: false, message: "That is not a valid version id." };
         const { generateProposalDocument } = await import("@/lib/proposals/documents.server");
@@ -1156,7 +1158,7 @@ export function buildBusinessOperations(ctx: BusinessOperationContext) {
         .strict(),
       needsApproval: true,
       execute: async (args, { toolCallId }) => {
-        const denied = await claimApproval(ctx, toolCallId, "create_task");
+        const denied = await claimApproval(ctx, toolCallId, "create_task", args);
         if (denied) return { changed: false, created: false, message: denied };
         const title = short(args.title, 200);
         if (!title) return { created: false, message: "A task needs a title before it can be saved." };
@@ -1247,7 +1249,7 @@ export function buildBusinessOperations(ctx: BusinessOperationContext) {
         .strict(),
       needsApproval: true,
       execute: async (args, { toolCallId }) => {
-        const denied = await claimApproval(ctx, toolCallId, "create_customer");
+        const denied = await claimApproval(ctx, toolCallId, "create_customer", args);
         if (denied) return { created: false, message: denied };
         const first = short(args.first_name, 80);
         const last = short(args.last_name, 80);
@@ -1326,7 +1328,7 @@ export function buildBusinessOperations(ctx: BusinessOperationContext) {
         .strict(),
       needsApproval: true,
       execute: async (args, { toolCallId }) => {
-        const denied = await claimApproval(ctx, toolCallId, "create_opportunity");
+        const denied = await claimApproval(ctx, toolCallId, "create_opportunity", args);
         if (denied) return { created: false, message: denied };
         const name = short(args.name, 160);
         if (!name) return { created: false, message: "An opportunity needs a name." };
@@ -1363,7 +1365,7 @@ export function buildBusinessOperations(ctx: BusinessOperationContext) {
       inputSchema: z.object({ opportunity_id: z.string(), project_id: z.string(), name: z.string() }).strict(),
       needsApproval: true,
       execute: async (args, { toolCallId }) => {
-        const denied = await claimApproval(ctx, toolCallId, "start_bid");
+        const denied = await claimApproval(ctx, toolCallId, "start_bid", args);
         if (denied) return { created: false, message: denied };
         const opp = UUID.test(args.opportunity_id) ? args.opportunity_id : null;
         const proj = UUID.test(args.project_id) ? args.project_id : null;
@@ -1395,7 +1397,7 @@ export function buildBusinessOperations(ctx: BusinessOperationContext) {
         .strict(),
       needsApproval: true,
       execute: async (args, { toolCallId }) => {
-        const denied = await claimApproval(ctx, toolCallId, "log_communication");
+        const denied = await claimApproval(ctx, toolCallId, "log_communication", args);
         if (denied) return { created: false, message: denied };
         const type = String(args.related_type).toLowerCase();
         if (!["lead", "opportunity", "project"].includes(type) || !UUID.test(args.related_id))
@@ -1422,7 +1424,7 @@ export function buildBusinessOperations(ctx: BusinessOperationContext) {
       inputSchema: z.object({ record_type: z.string(), record_id: z.string(), status: z.string() }).strict(),
       needsApproval: true,
       execute: async (args, { toolCallId }) => {
-        const denied = await claimApproval(ctx, toolCallId, "update_record_status");
+        const denied = await claimApproval(ctx, toolCallId, "update_record_status", args);
         if (denied) return { changed: false, message: denied };
         const type = String(args.record_type).toLowerCase();
         const status = String(args.status).toUpperCase();
@@ -1500,7 +1502,7 @@ export function buildBusinessOperations(ctx: BusinessOperationContext) {
         .strict(),
       needsApproval: true,
       execute: async (args, { toolCallId }) => {
-        const denied = await claimApproval(ctx, toolCallId, "update_media");
+        const denied = await claimApproval(ctx, toolCallId, "update_media", args);
         if (denied) return { changed: false, message: denied };
         const ids = args.media_ids.filter((id) => UUID.test(id)).slice(0, 50);
         if (!ids.length) return { changed: false, message: "Choose the assets first (use find_media)." };
