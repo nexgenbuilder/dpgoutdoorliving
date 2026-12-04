@@ -1,3 +1,4 @@
+import { ConstructionBriefCard } from "@/components/os/construction-brief-card";
 import { ProjectPhotos } from "@/components/os/project-photos";
 import { StartBidButton } from "@/components/os/start-bid-button";
 import { RecordTimeline } from "@/components/os/record-timeline";
@@ -188,7 +189,7 @@ function ProjectDetail() {
     projectedProfit,
     marginPercent: margin,
   } = currentBudget;
-  const openTasks = (data?.tasks ?? []).filter((t) => t.status !== "COMPLETED");
+  const openTasks = (data?.tasks ?? []).filter((t) => t.status === "OPEN" || t.status === "IN_PROGRESS");
   const nextMilestone = (data?.milestones ?? []).find((m) => !m.completed_at);
 
   const materialRows = (data?.materials ?? [])
@@ -297,6 +298,8 @@ function ProjectDetail() {
         active={tab}
         onChange={setTab}
       />
+
+      {tab === "overview" ? <ConstructionBriefCard projectId={id} onOpen={setTab}/> : null}
 
       {tab === "overview" && data?.budget ? (
         <div className="mb-5">
