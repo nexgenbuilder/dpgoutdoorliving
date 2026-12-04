@@ -18,7 +18,7 @@ export async function extractReceipt(db:SupabaseClient<Database>,userId:string,i
  const bytes=Uint8Array.from(decoded,c=>c.charCodeAt(0));
  if(input.mime==="application/pdf")await requirePdfRelease(db);
  const {pages}=await validateReceiptDocument(bytes,input.mime);
- const started=Date.now(),{provider}=createAssistantProvider();
+ const started=Date.now(),{provider}=createAssistantProvider(undefined,"receipt");
  const result=streamText({model:provider.responses(ASSISTANT_CHAT_MODEL),maxRetries:0,maxOutputTokens:12000,abortSignal:AbortSignal.timeout(60000),providerOptions:{openai:{store:false,reasoningEffort:"low"}},messages:[{role:"user",content:[{type:"text",text:RECEIPT_PROMPT+(input.mime==="application/pdf"?" Document has "+pages+" pages. Review all pages.":"")},input.mime==="application/pdf"?{type:"file",data:bytes,mediaType:"application/pdf"}:{type:"image",image:bytes,mediaType:input.mime}]}]});
  const raw=await result.text;
  const usage=await result.totalUsage;

@@ -2,7 +2,6 @@ import "./lib/error-capture";
 
 import { consumeLastCapturedError } from "./lib/error-capture";
 import { renderErrorPage } from "./lib/error-page";
-import { handleLiveRequest } from "./lib/live-relay.server";
 import { isAgentRoute, dispatchAgentRoute } from "./lib/agent-core/pilot-router.server";
 
 type ServerEntry = {
@@ -50,8 +49,8 @@ export default {
   async fetch(request: Request, env: unknown, ctx: unknown) {
     try {
       if (isAgentRoute(new URL(request.url).pathname)) return dispatchAgentRoute(request);
-      if (new URL(request.url).pathname === "/api/live") {
-        return handleLiveRequest(request);
+      if (["/api/live", "/api/chat", "/api/transcribe"].includes(new URL(request.url).pathname)) {
+        return Response.json({ error: "Native conversational AI is retired. Use Agent Center." }, { status: 410 });
       }
       const handler = await getServerEntry();
       const response = await handler.fetch(request, env, ctx);

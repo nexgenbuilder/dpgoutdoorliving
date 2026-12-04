@@ -21,8 +21,8 @@ function parseJsonBlock(raw: string): Record<string, unknown> {
   }
 }
 
-async function runVisionJson(prompt: string, imageDataUrl: string) {
-  const { provider } = createAssistantProvider();
+async function runVisionJson(prompt: string, imageDataUrl: string, purpose: "receipt" | "timesheet") {
+  const { provider } = createAssistantProvider(undefined, purpose);
   const result = streamText({
     model: provider.responses(ASSISTANT_CHAT_MODEL),
     messages: [
@@ -57,6 +57,7 @@ export const extractReceiptFn = createServerFn({ method: "POST" })
     const parsed = await runVisionJson(
       `Read this receipt or paid invoice image and return ONLY a JSON object with keys: vendor (string), expense_date (YYYY-MM-DD string or today if unclear), amount (number), category (one of: Materials, Subcontractor, Equipment, Fuel & Fleet, Office & Admin, Software, Marketing, Other), description (short string), payment_method (string or empty). Never invent values not visible; leave empty string or 0 if unreadable.`,
       data.imageDataUrl,
+      "receipt",
     );
     return {
       vendor: typeof parsed["vendor"] === "string" ? parsed["vendor"] : "",
@@ -86,6 +87,7 @@ export const extractTimesheetFn = createServerFn({ method: "POST" })
     const parsed = await runVisionJson(
       `Read this construction crew timesheet photo and return ONLY a JSON object: {"entries": [{"worker_name": string, "work_date": "YYYY-MM-DD", "regular_hours": number, "overtime_hours": number, "notes": string}]}. Use today's date (${new Date().toISOString().slice(0, 10)}) if a date is missing. Never invent rows.`,
       data.imageDataUrl,
+      "timesheet",
     );
     const rawList = Array.isArray(parsed["entries"]) ? parsed["entries"] : [];
     const entries = rawList

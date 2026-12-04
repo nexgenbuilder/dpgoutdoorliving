@@ -1,4 +1,5 @@
 import { createOpenAI } from "@ai-sdk/openai";
+import { extractionGatewayKey, type ExtractionPurpose } from "./extraction-policy";
 
 import {
   createLovableAiGatewayRunIdFetch,
@@ -18,21 +19,16 @@ export function gatewayAPIBase(baseURL: string = LOVABLE_GATEWAY_URL) {
   return `${baseURL.replace(/\/+$/, "").replace(/\/v1$/, "")}/v1`;
 }
 
-export function lovableApiKey(): string {
-  if (process.env["DPG_PAID_AI_ENABLED"] !== "yes") throw new Error("Paid AI is disabled.");
-  const key = process.env["LOVABLE_API_KEY"];
-  if (!key) {
-    throw new Error("DPG Intelligence is not connected yet: the AI key is missing on the server.");
-  }
-  return key;
+export function lovableApiKey(purpose?: ExtractionPurpose): string {
+  return extractionGatewayKey(process.env, purpose);
 }
 
 /**
  * Creates the assistant's model provider for one request. The run ID that the
  * gateway mints stays with this request only; nothing is shared between calls.
  */
-export function createAssistantProvider(initialRunId?: string) {
-  const apiKey = lovableApiKey();
+export function createAssistantProvider(initialRunId?: string, purpose?: ExtractionPurpose) {
+  const apiKey = lovableApiKey(purpose);
   const runIdFetch = createLovableAiGatewayRunIdFetch(initialRunId);
   const provider = createOpenAI({
     baseURL: gatewayAPIBase(),
