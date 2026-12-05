@@ -1,5 +1,5 @@
 -- DPG production migration release 0035-0064
--- Source commit: c554c35bb3fd0dc971063f8a485977c47e335497
+-- Source commit: e47e718407ebd42918efb39e1e1d74a7c99daa2a
 -- Manual SQL-editor fallback, NOT the Lovable managed migration tool.
 -- Run entire file in ONE submission. Never run the part files individually.
 -- Verify restorable backup before running. Stop other migration jobs and use a maintenance window.
@@ -964,13 +964,30 @@ BEGIN
 END $$;
 --> statement-breakpoint
 REVOKE ALL ON FUNCTION dpg_agent_private.read_durable_my_work(uuid,text,uuid) FROM PUBLIC,anon,authenticated;
-GRANT CREATE ON SCHEMA dpg_agent_private TO dpg_agent_work_reader;
-ALTER FUNCTION dpg_agent_private.read_durable_my_work(uuid,text,uuid) OWNER TO dpg_agent_work_reader;
-REVOKE CREATE ON SCHEMA dpg_agent_private FROM dpg_agent_work_reader;
+-- Grant execution while the installer still owns the function.
 GRANT EXECUTE ON FUNCTION dpg_agent_private.read_durable_my_work(uuid,text,uuid) TO dpg_agent_metadata;
+GRANT CREATE ON SCHEMA dpg_agent_private TO dpg_agent_work_reader;
+-- PostgreSQL 16+ grants CREATEROLE installers ADMIN but not SET by default.
+-- Temporarily grant SET only to the installer, never the runtime or API roles.
+DO $work_reader_owner_transfer$
+DECLARE needs_set boolean := NOT pg_has_role(current_user,'dpg_agent_work_reader','SET');
+BEGIN
+ IF needs_set THEN
+  EXECUTE format('GRANT dpg_agent_work_reader TO %I WITH SET TRUE, INHERIT FALSE',current_user);
+ END IF;
+ ALTER FUNCTION dpg_agent_private.read_durable_my_work(uuid,text,uuid) OWNER TO dpg_agent_work_reader;
+ IF needs_set THEN
+  EXECUTE format('REVOKE SET OPTION FOR dpg_agent_work_reader FROM %I',current_user);
+  IF pg_has_role(current_user,'dpg_agent_work_reader','SET') THEN
+   RAISE EXCEPTION 'Temporary work reader SET privilege was not removed';
+  END IF;
+ END IF;
+END;
+$work_reader_owner_transfer$;
+REVOKE CREATE ON SCHEMA dpg_agent_private FROM dpg_agent_work_reader;
 
 ;
-INSERT INTO drizzle.__drizzle_migrations (hash, created_at) VALUES ('1ce4e41cf6c098f83e76b333647cc246b1fad094c00f343d8aae3482dfd5f3ad', 1796342400037);
+INSERT INTO drizzle.__drizzle_migrations (hash, created_at) VALUES ('0d576a5cd93b8cdb104adeab97d1b5ea29a7fd3045e7b448bce208464bd08fd6', 1796342400037);
 
 -- 0050_agent_oauth_codes
 -- Opaque authorization codes and immutable client/resource bindings.
@@ -2192,7 +2209,7 @@ BEGIN
     ('5591c28c2b892ac3e58abac2b86230cc0d0d61002424dbd15de4445ab171c134'::text, 1796342400034::bigint),
     ('20a2607f676644fc1a4a9109d6c34cad2845dd11383ec3b89d1e31ef682664c5'::text, 1796342400035::bigint),
     ('b5c80e45a47544e4112033eff572dcde8c059e9e2cb1482bc5288122be7130ec'::text, 1796342400036::bigint),
-    ('1ce4e41cf6c098f83e76b333647cc246b1fad094c00f343d8aae3482dfd5f3ad'::text, 1796342400037::bigint),
+    ('0d576a5cd93b8cdb104adeab97d1b5ea29a7fd3045e7b448bce208464bd08fd6'::text, 1796342400037::bigint),
     ('d896d16294e1a58d93ad4ef02b313bc65a6fd6a79b609b84ecd92aaea97c2b99'::text, 1796342400038::bigint),
     ('d11a02feee4edf1c685121544d4b2f038d3ffed0121704a48c4e3daef2c79d0e'::text, 1796342400039::bigint),
     ('983be18c90449d041577a717f56e9d06197830ce7c6ac1d77bf99096c9f197e6'::text, 1796342400040::bigint),
