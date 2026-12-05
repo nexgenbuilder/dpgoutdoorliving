@@ -35,7 +35,7 @@ CREATE POLICY work_reader_audit ON dpg_agent_private.execution_events FOR INSERT
 -- against private storage rather than pretending to have auth.uid().
 CREATE FUNCTION dpg_agent_private.read_durable_my_work(p_credential uuid,p_digest text,p_execution uuid)
  RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
- SET search_path='' SET row_security=on AS $
+ SET search_path='' SET row_security=on AS $$
 DECLARE
  v_employee uuid;
  v_connection uuid;
