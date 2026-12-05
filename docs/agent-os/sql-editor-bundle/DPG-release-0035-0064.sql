@@ -1,10 +1,11 @@
 -- DPG production migration release 0035-0064
--- Source commit: 0577ab511598a19c255cd448d14af16f919aec67
+-- Source commit: c554c35bb3fd0dc971063f8a485977c47e335497
 -- Manual SQL-editor fallback, NOT the Lovable managed migration tool.
 -- Run entire file in ONE submission. Never run the part files individually.
 -- Verify restorable backup before running. Stop other migration jobs and use a maintenance window.
 -- Default is a dry run: final ROLLBACK discards schema and journal changes.
--- Only after a successful dry run, change the final ROLLBACK to COMMIT and rerun whole file.
+-- DRY RUN ONLY until corrected migration 0049 is merged into main and synced to Lovable.
+-- Do not commit this candidate against an old journal source.
 BEGIN;
 SET LOCAL lock_timeout = '15s';
 LOCK TABLE drizzle.__drizzle_migrations IN ACCESS EXCLUSIVE MODE;
@@ -919,12 +920,16 @@ CREATE POLICY work_reader_audit ON dpg_agent_private.execution_events FOR INSERT
 -- against private storage rather than pretending to have auth.uid().
 CREATE FUNCTION dpg_agent_private.read_durable_my_work(p_credential uuid,p_digest text,p_execution uuid)
  RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
- SET search_path='' SET row_security=on SET dpg.agent_work_employee='' AS $$
+ SET search_path='' SET row_security=on AS $$
 DECLARE
  v_employee uuid;
  v_connection uuid;
  v_rows jsonb;
  v_count integer;
+ -- Managed PostgreSQL does not permit a non-superuser to persist an
+ -- arbitrary custom GUC in a function SET clause. Capture the caller's
+ -- context and restore it after the scoped work; errors roll back local SETs.
+ v_previous_employee text := current_setting('dpg.agent_work_employee',true);
 BEGIN
  SELECT c.employee_id,c.id INTO v_employee,v_connection
  FROM dpg_agent_private.renewable_credentials k
@@ -954,6 +959,7 @@ BEGIN
  IF v_count>20000 THEN RAISE EXCEPTION 'Complete report exceeds row limit'; END IF;
  INSERT INTO dpg_agent_private.execution_events(execution_id,connection_id,employee_id,operation,phase)
  VALUES(p_execution,v_connection,v_employee,'my_work_summary','completed');
+ PERFORM set_config('dpg.agent_work_employee',coalesce(v_previous_employee,''),true);
  RETURN jsonb_build_object('employeeId',v_employee,'connectionId',v_connection,'rows',v_rows);
 END $$;
 --> statement-breakpoint
@@ -964,7 +970,7 @@ REVOKE CREATE ON SCHEMA dpg_agent_private FROM dpg_agent_work_reader;
 GRANT EXECUTE ON FUNCTION dpg_agent_private.read_durable_my_work(uuid,text,uuid) TO dpg_agent_metadata;
 
 ;
-INSERT INTO drizzle.__drizzle_migrations (hash, created_at) VALUES ('613beae5849f03f0616ca7164c17ce237db5a20f2bb751d8dbd355aef5d98c21', 1796342400037);
+INSERT INTO drizzle.__drizzle_migrations (hash, created_at) VALUES ('1ce4e41cf6c098f83e76b333647cc246b1fad094c00f343d8aae3482dfd5f3ad', 1796342400037);
 
 -- 0050_agent_oauth_codes
 -- Opaque authorization codes and immutable client/resource bindings.
@@ -2186,7 +2192,7 @@ BEGIN
     ('5591c28c2b892ac3e58abac2b86230cc0d0d61002424dbd15de4445ab171c134'::text, 1796342400034::bigint),
     ('20a2607f676644fc1a4a9109d6c34cad2845dd11383ec3b89d1e31ef682664c5'::text, 1796342400035::bigint),
     ('b5c80e45a47544e4112033eff572dcde8c059e9e2cb1482bc5288122be7130ec'::text, 1796342400036::bigint),
-    ('613beae5849f03f0616ca7164c17ce237db5a20f2bb751d8dbd355aef5d98c21'::text, 1796342400037::bigint),
+    ('1ce4e41cf6c098f83e76b333647cc246b1fad094c00f343d8aae3482dfd5f3ad'::text, 1796342400037::bigint),
     ('d896d16294e1a58d93ad4ef02b313bc65a6fd6a79b609b84ecd92aaea97c2b99'::text, 1796342400038::bigint),
     ('d11a02feee4edf1c685121544d4b2f038d3ffed0121704a48c4e3daef2c79d0e'::text, 1796342400039::bigint),
     ('983be18c90449d041577a717f56e9d06197830ce7c6ac1d77bf99096c9f197e6'::text, 1796342400040::bigint),
@@ -2219,6 +2225,18 @@ BEGIN
   END IF;
 END;
 $dpg_release_objects$;
+DO $dpg_work_bridge_privileges$
+DECLARE f oid := 'dpg_agent_private.read_durable_my_work(uuid,text,uuid)'::regprocedure;
+BEGIN
+ IF NOT EXISTS (SELECT 1 FROM pg_proc p JOIN pg_roles r ON r.oid=p.proowner WHERE p.oid=f AND r.rolname='dpg_agent_work_reader' AND p.prosecdef AND NOT (r.rolsuper OR r.rolbypassrls OR r.rolcanlogin))
+ OR has_function_privilege('anon',f,'EXECUTE') OR has_function_privilege('authenticated',f,'EXECUTE')
+ OR NOT has_function_privilege('dpg_agent_metadata',f,'EXECUTE')
+ OR has_any_column_privilege('dpg_agent_metadata','public.tasks','SELECT') THEN
+  RAISE EXCEPTION 'DPG work bridge privilege check failed';
+ END IF;
+END;
+$dpg_work_bridge_privileges$;
+
 SELECT count(*) AS verified_migration_rows_inside_transaction, max(created_at) AS last_migration_timestamp FROM drizzle.__drizzle_migrations;
--- Change ONLY this final line to COMMIT; after successful dry run and verified backup.
+-- Leave ROLLBACK in place for this candidate.
 ROLLBACK;
