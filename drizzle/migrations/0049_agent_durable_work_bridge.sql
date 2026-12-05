@@ -35,12 +35,16 @@ CREATE POLICY work_reader_audit ON dpg_agent_private.execution_events FOR INSERT
 -- against private storage rather than pretending to have auth.uid().
 CREATE FUNCTION dpg_agent_private.read_durable_my_work(p_credential uuid,p_digest text,p_execution uuid)
  RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
- SET search_path='' SET row_security=on SET dpg.agent_work_employee='' AS $$
+ SET search_path='' SET row_security=on AS $
 DECLARE
  v_employee uuid;
  v_connection uuid;
  v_rows jsonb;
  v_count integer;
+ -- Managed PostgreSQL does not permit a non-superuser to persist an
+ -- arbitrary custom GUC in a function SET clause. Capture the caller's
+ -- context and restore it after the scoped work; errors roll back local SETs.
+ v_previous_employee text := current_setting('dpg.agent_work_employee',true);
 BEGIN
  SELECT c.employee_id,c.id INTO v_employee,v_connection
  FROM dpg_agent_private.renewable_credentials k
@@ -70,6 +74,7 @@ BEGIN
  IF v_count>20000 THEN RAISE EXCEPTION 'Complete report exceeds row limit'; END IF;
  INSERT INTO dpg_agent_private.execution_events(execution_id,connection_id,employee_id,operation,phase)
  VALUES(p_execution,v_connection,v_employee,'my_work_summary','completed');
+ PERFORM set_config('dpg.agent_work_employee',coalesce(v_previous_employee,''),true);
  RETURN jsonb_build_object('employeeId',v_employee,'connectionId',v_connection,'rows',v_rows);
 END $$;
 --> statement-breakpoint
