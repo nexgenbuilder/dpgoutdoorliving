@@ -5,16 +5,16 @@ import {discoverGrantedReads,discoverGrantedDrafts,executeGrantedDraft,executeGr
 import {operationInputSchema} from "./tool-schema";
 import type {MetadataSql} from "./persistence.server";
 const base=["crm.read","projects.read","finance.read","work.read","estimating.read","materials.read","workforce.read"];
-const full=[...base,"finance.draft","estimating.draft"];
+const full=[...base,"finance.draft","estimating.draft","work.write"];
 describe("Operational rehearsal permissions",()=>{
  it("publishes valid schemas for each workspace and draft action",()=>{
   const key=createAgentCredential();
   const registry=rehearsalOperations({query:vi.fn()} as unknown as MetadataSql,key.token);
   expect(Object.keys(registry).sort()).toEqual([...REHEARSAL_READ_NAMES,...REHEARSAL_DRAFT_NAMES].sort());
   for(const op of Object.values(registry))expect(operationInputSchema(op.inputSchema).type).toBe("object");
-  expect(discoverGrantedReads(registry,base)).toHaveLength(10);
+  expect(discoverGrantedReads(registry,base)).toHaveLength(15);
   expect(discoverGrantedDrafts(registry,base)).toHaveLength(0);
-  expect(discoverGrantedDrafts(registry,full)).toHaveLength(3);
+  expect(discoverGrantedDrafts(registry,full)).toHaveLength(7);
  });
  it("writes only on the explicit draft path with authorized scopes",async()=>{
   const key=createAgentCredential();
@@ -60,4 +60,63 @@ it("routes record search and daily priorities to bounded, permission-filtered da
  expect(query).toHaveBeenCalledWith(expect.stringContaining("read_rehearsal_priorities"),[key.credentialId,key.digest]);
  await expect(registry["search_workspace"]!.invoke({query:"Lafayette",module:"auth.users",offset:0},{toolCallId:"invalid"})).rejects.toThrow();
  expect(query).toHaveBeenCalledTimes(2);
+});
+
+it("routes a bounded task plan only through the audited draft path",async()=>{
+ const key=createAgentCredential();
+ const query=vi.fn(async()=>[{payload:{created_count:2}}]);
+ const registry=rehearsalOperations({query} as unknown as MetadataSql,key.token);
+ const grant={employeeId:"owner",connectionId:"connection",scopes:full};
+ const task={title:"Review scope",description:"Check quantities",priority:"HIGH",due_at:"2027-01-01T12:00:00Z"};
+ const input={related_type:"project",related_id:"11111111-1111-4111-8111-111111111111",request_id:"fixture-plan-1",tasks:[task,task]};
+ const audit=vi.fn(async()=>{});
+ expect(operationInputSchema(registry["create_task_batch"]!.inputSchema).properties?.["tasks"]).toMatchObject({minItems:1,maxItems:10});
+ expect((await executeGrantedRead(registry,grant,"create_task_batch",input,audit)).status).toBe("rejected");
+ expect((await executeGrantedDraft(registry,{...grant,scopes:base},"create_task_batch",input,audit)).status).toBe("rejected");
+ expect((await executeGrantedDraft(registry,grant,"create_task_batch",{...input,tasks:[]},audit)).status).toBe("rejected");
+ expect(query).not.toHaveBeenCalled();
+ const result=await executeGrantedDraft(registry,grant,"create_task_batch",input,audit);
+ expect(result.status).toBe("completed");
+ expect(query).toHaveBeenCalledTimes(1);
+ expect(query).toHaveBeenCalledWith(expect.stringContaining("create_rehearsal_task_batch"),[key.credentialId,key.digest,result.executionId,JSON.stringify(input)]);
+ expect(audit).toHaveBeenCalledWith(expect.objectContaining({phase:"started",executionId:result.executionId}));
+ expect(audit).toHaveBeenCalledWith(expect.objectContaining({phase:"completed",executionId:result.executionId}));
+});
+
+it("routes a batch of catalog lookups in one scoped query",async()=>{
+ const key=createAgentCredential();const query=vi.fn(async()=>[{payload:{requests:[]}}]);
+ const registry=rehearsalOperations({query} as unknown as MetadataSql,key.token);
+ const requests=[{kind:"MATERIAL",query:"Pavers",unit_code:"SQFT"},{kind:"LABOR",query:"Crew",unit_code:"HOUR"}];
+ const grant={employeeId:"owner",connectionId:"connection",scopes:base};const audit=vi.fn(async()=>{});
+ expect((await executeGrantedRead(registry,{...grant,scopes:["estimating.read"]},"find_estimate_rates",{requests},audit)).status).toBe("rejected");
+ expect(query).not.toHaveBeenCalled();
+ expect((await executeGrantedRead(registry,grant,"find_estimate_rates",{requests},audit)).status).toBe("completed");
+ expect(query).toHaveBeenCalledTimes(1);
+ expect(query).toHaveBeenCalledWith(expect.stringContaining("find_estimate_rates"),[key.credentialId,key.digest,JSON.stringify(requests)]);
+});
+
+it("uses the audited draft path and calculates the estimate summary server-side",async()=>{
+ const key=createAgentCredential();const query=vi.fn(async()=>[{payload:{status:"DRAFT",verified:false}}]);
+ const registry=rehearsalOperations({query} as unknown as MetadataSql,key.token);
+ const grant={employeeId:"owner",connectionId:"connection",scopes:full};const audit=vi.fn(async()=>{});
+ const input={opportunity_id:"11111111-1111-4111-8111-111111111111",request_id:"fixture-estimate-1",name:"Patio",rate_selections:[],bundle:{selling_price:2000,targets:{materials:33.33,labor:33.33,profit:33.33},project_factors:[],scopes:[{name:"Patio",quantity:100,unit_code:"SQFT",execution_method:"SELF_PERFORM",commercial_class:"BASE",selection:"INCLUDED",factors:[],lines:[{line_type:"MATERIAL",responsibility:"DPG",description:"Pavers",quantity:100,unit_code:"SQFT",unit_cost:10,waste_factor:0.1,burden_factor:0,crew_size:1,duration:1,allowance_amount:null,basis:"ESTIMATED",source_ref:null,factors:[]}]}]}};
+ expect((await executeGrantedRead(registry,grant,"create_estimate_bundle",input,audit)).status).toBe("rejected");
+ expect((await executeGrantedDraft(registry,{...grant,scopes:base},"create_estimate_bundle",input,audit)).status).toBe("rejected");
+ expect(query).not.toHaveBeenCalled();
+ const r=await executeGrantedDraft(registry,grant,"create_estimate_bundle",input,audit);
+ expect(r.status).toBe("completed");expect(query).toHaveBeenCalledTimes(1);
+ expect(query).toHaveBeenCalledWith(expect.stringContaining("create_estimate_bundle"),[key.credentialId,key.digest,r.executionId,expect.any(String),JSON.stringify({selling_price:2000,projected_cost:1100,projected_profit:900,margin_percent:45,markup_percent:81.82})]);
+});
+
+it("routes a reviewed source revision only through the audited draft path",async()=>{
+ const key=createAgentCredential(),query=vi.fn(async()=>[{payload:{version_id:"new",status:"DRAFT"}}]);
+ const registry=rehearsalOperations({query} as unknown as MetadataSql,key.token);
+ const grant={employeeId:"owner",connectionId:"connection",scopes:full},audit=vi.fn(async()=>{});
+ const input={source_version_id:"11111111-1111-4111-8111-111111111111",source_fingerprint:"a".repeat(32),revision_reason:"Revise patio scope",request_id:"fixture-rev-1"};
+ expect((await executeGrantedRead(registry,grant,"create_estimate_revision",input,audit)).status).toBe("rejected");
+ expect((await executeGrantedDraft(registry,{...grant,scopes:base},"create_estimate_revision",input,audit)).status).toBe("rejected");
+ expect(query).not.toHaveBeenCalled();
+ const result=await executeGrantedDraft(registry,grant,"create_estimate_revision",input,audit);
+ expect(result.status).toBe("completed");
+ expect(query).toHaveBeenCalledWith(expect.stringContaining("create_estimate_revision"),[key.credentialId,key.digest,result.executionId,JSON.stringify(input)]);
 });
