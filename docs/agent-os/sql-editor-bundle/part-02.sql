@@ -414,10 +414,27 @@ BEGIN
 END $$;
 --> statement-breakpoint
 REVOKE ALL ON FUNCTION dpg_agent_private.read_durable_my_work(uuid,text,uuid) FROM PUBLIC,anon,authenticated;
-GRANT CREATE ON SCHEMA dpg_agent_private TO dpg_agent_work_reader;
-ALTER FUNCTION dpg_agent_private.read_durable_my_work(uuid,text,uuid) OWNER TO dpg_agent_work_reader;
-REVOKE CREATE ON SCHEMA dpg_agent_private FROM dpg_agent_work_reader;
+-- Grant execution while the installer still owns the function.
 GRANT EXECUTE ON FUNCTION dpg_agent_private.read_durable_my_work(uuid,text,uuid) TO dpg_agent_metadata;
+GRANT CREATE ON SCHEMA dpg_agent_private TO dpg_agent_work_reader;
+-- PostgreSQL 16+ grants CREATEROLE installers ADMIN but not SET by default.
+-- Temporarily grant SET only to the installer, never the runtime or API roles.
+DO $work_reader_owner_transfer$
+DECLARE needs_set boolean := NOT pg_has_role(current_user,'dpg_agent_work_reader','SET');
+BEGIN
+ IF needs_set THEN
+  EXECUTE format('GRANT dpg_agent_work_reader TO %I WITH SET TRUE, INHERIT FALSE',current_user);
+ END IF;
+ ALTER FUNCTION dpg_agent_private.read_durable_my_work(uuid,text,uuid) OWNER TO dpg_agent_work_reader;
+ IF needs_set THEN
+  EXECUTE format('REVOKE SET OPTION FOR dpg_agent_work_reader FROM %I',current_user);
+  IF pg_has_role(current_user,'dpg_agent_work_reader','SET') THEN
+   RAISE EXCEPTION 'Temporary work reader SET privilege was not removed';
+  END IF;
+ END IF;
+END;
+$work_reader_owner_transfer$;
+REVOKE CREATE ON SCHEMA dpg_agent_private FROM dpg_agent_work_reader;
 
 ;
-INSERT INTO drizzle.__drizzle_migrations (hash, created_at) VALUES ('1ce4e41cf6c098f83e76b333647cc246b1fad094c00f343d8aae3482dfd5f3ad', 1796342400037);
+INSERT INTO drizzle.__drizzle_migrations (hash, created_at) VALUES ('0d576a5cd93b8cdb104adeab97d1b5ea29a7fd3045e7b448bce208464bd08fd6', 1796342400037);
